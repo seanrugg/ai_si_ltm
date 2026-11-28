@@ -4,6 +4,13 @@ The server signs ``ltms-directive-v1\\n`` + JCS({"v":1,"id","scope","text","payl
 "issued_by","issued_at","expires_at"}) with the fleet key. Cancelling adds a signed
 cancel statement (``ltms-directive-cancel-v1\\n`` + JCS({"v":1,"id","cancelled_at"}));
 the original statement never changes. Status ``expired`` is worked out on read.
+
+A leader's directive may be **held** for the admin (#548): when its swarm's
+``leader_directives_need_approval`` setting is on, it is stored ``pending`` and
+goes out only when an admin approves it (``released_at`` is then set, and the
+hub's downlink keys on it). A rejected one never goes out. Approval releases the
+leader's signed statement as it is; nothing is re-signed. A leader has at most
+``LEADER_DIRECTIVES_MAX`` open or pending directives per swarm.
 """
 from __future__ import annotations
 
@@ -14,7 +21,7 @@ from sqlalchemy import func, select
 
 from ltms_contract import canonicalize
 from server.models import AuditLog, Directive, Swarm
-from server.services import fleet_key
+from server.services import fleet_key, runtime_settings
 from server.services.errors import ServiceError
 
 DOMAIN = "ltms-directive-v1\n"
@@ -23,6 +30,10 @@ MAX_TEXT = 2000
 MAX_PAYLOAD = 16 * 1024
 DEFAULT_DAYS = 7
 MAX_DAYS = 90
+LEADER_DIRECTIVES_MAX = 10   # open + pending, per leader and swarm (#548)
+MAX_REASON = 500
+SWARM_SETTINGS_PREFIX = "swarm:"
+SWARM_SETTINGS = {"leader_directives_need_approval": False}
 
 
 def _now() -> datetime:
@@ -35,10 +46,47 @@ def _iso(dt: datetime) -> str:
 
 
 def status_of(d: Directive, now: datetime | None = None) -> str:
-    if d.status == "cancelled":
-        return "cancelled"
+    """open | pending | rejected | cancelled | expired (a lapsed open or pending one)."""
+    if d.status in ("cancelled", "rejected"):
+        return d.status
     exp = d.expires_at if d.expires_at.tzinfo else d.expires_at.replace(tzinfo=timezone.utc)
-    return "expired" if exp <= (now or _now()) else "open"
+    if exp <= (now or _now()):
+        return "expired"
+    return "pending" if d.status == "pending" else "open"
+
+
+def released_at(d: Directive) -> datetime | None:
+    """When it went out, or None for one that never did (held, rejected, or cancelled
+    while held). Migration 0030 set it to ``issued_at`` on every older row."""
+    return d.released_at
+
+
+# ------------------------------------------------------------------ swarm settings (#548)
+def _settings_key(swarm_id: str) -> str:
+    return SWARM_SETTINGS_PREFIX + swarm_id
+
+
+async def swarm_settings(session, swarm) -> dict:
+    row = await runtime_settings.get_setting(session, _settings_key(swarm.id))
+    value = (row.value if row is not None else None) or {}
+    return {k: bool(value.get(k, default)) for k, default in SWARM_SETTINGS.items()}
+
+
+async def set_swarm_settings(session, swarm, body: dict, *, admin: str) -> dict:
+    """Set a swarm's settings (admin only; audited ``swarm_settings_change``). Turning
+    approval off leaves directives already held pending: the admin still decides them."""
+    if not isinstance(body, dict) or not body or not set(body) <= set(SWARM_SETTINGS):
+        raise ServiceError(422, "bad_swarm_settings", f"settings: {', '.join(SWARM_SETTINGS)}")
+    if any(not isinstance(v, bool) for v in body.values()):
+        raise ServiceError(422, "bad_swarm_settings", "each setting is true or false")
+    old = await swarm_settings(session, swarm)
+    new = {**old, **body}
+    if new != old:
+        await runtime_settings.set_setting(session, _settings_key(swarm.id), new, updated_by=admin)
+        session.add(AuditLog(actor=admin, action="swarm_settings_change",
+                             detail={"swarm": swarm.id, "old": old, "new": new}))
+        await session.flush()
+    return new
 
 
 async def _scope(session, scope) -> tuple[dict, str | None]:
@@ -77,7 +125,7 @@ async def issue(session, cfg, body: dict, *, issued_by: str, signer: str = "flee
     now = _now().replace(microsecond=0)
     d = Directive(id=uuid.uuid4(), scope_swarm_id=swarm_id, text=text.strip(), payload=payload,
                   issued_by=issued_by, issued_at=now, expires_at=now + timedelta(days=days), status="open",
-                  signer=signer)
+                  signer=signer, released_at=now)
     stmt = {"v": 1, "id": str(d.id), "scope": scope, "text": d.text, "payload": payload,
             "issued_by": issued_by, "issued_at": _iso(now), "expires_at": _iso(d.expires_at)}
     raw = canonicalize(stmt)
@@ -94,7 +142,15 @@ async def cancel(session, cfg, directive_id, *, actor: str, sign=None) -> dict:
     d = await get(session, directive_id)
     if d.status == "cancelled":
         raise ServiceError(409, "already_cancelled", "this directive is already cancelled")
+    if d.status == "rejected":
+        raise ServiceError(409, "rejected", "a rejected directive never went out")
     now = _now().replace(microsecond=0)
+    if released_at(d) is None:
+        # Held, never sent (#548): nothing to tell the swarm, so no signed cancel.
+        d.status, d.cancelled_at = "cancelled", now
+        session.add(AuditLog(actor=actor, action="directive_cancel", detail={"directive": str(d.id), "held": True}))
+        await session.flush()
+        return await to_dict(session, d)
     raw = canonicalize({"v": 1, "id": str(d.id), "cancelled_at": _iso(now)})
     d.status, d.cancelled_at = "cancelled", now
     d.cancel_statement = raw.decode("utf-8")
@@ -123,7 +179,9 @@ async def to_dict(session, d: Directive) -> dict:
             "statement": d.statement, "signature": d.signature,
             "cancel": ({"statement": d.cancel_statement, "signature": d.cancel_signature}
                        if d.cancel_statement else None),
-            "inherited": bool(getattr(d, "inherited", False)), "confirmed_by": getattr(d, "confirmed_by", None)}
+            "inherited": bool(getattr(d, "inherited", False)), "confirmed_by": getattr(d, "confirmed_by", None),
+            "released_at": _iso(released_at(d)) if released_at(d) is not None else None,
+            "decided_by": d.decided_by, "decision_reason": d.decision_reason}
 
 
 ACK_TAG = "directive-ack"
@@ -294,12 +352,22 @@ async def issue_as_leader(session, cfg, leader, body: dict) -> dict:
         raise ServiceError(422, "bad_signature", "the signature doesn't match the leader's key") from None
     if await session.get(Directive, did) is not None:
         raise ServiceError(409, "duplicate", "a directive with this id exists")
+    live = [d for d in await session.scalars(select(Directive).where(
+        Directive.scope_swarm_id == swarm.id, Directive.signer == "leader", Directive.issued_by == leader.name,
+        Directive.status.in_(("open", "pending")))) if status_of(d) in ("open", "pending")]
+    if len(live) >= LEADER_DIRECTIVES_MAX:
+        raise ServiceError(429, "too_many_directives",
+                           f"a leader may have at most {LEADER_DIRECTIVES_MAX} open or pending directives; "
+                           "cancel one first")
+    held = (await swarm_settings(session, swarm))["leader_directives_need_approval"]
     d = Directive(id=did, scope_swarm_id=swarm.id, text=text.strip(), payload=stmt.get("payload"),
-                  issued_by=leader.name, issued_at=issued, expires_at=expires, status="open",
+                  issued_by=leader.name, issued_at=issued, expires_at=expires,
+                  status="pending" if held else "open", released_at=None if held else _now().replace(microsecond=0),
                   statement=raw, signature=sig, signer="leader")
     session.add(d)
     session.add(AuditLog(actor=leader.name, member_id=leader.id, action="directive_issue",
-                         detail={"directive": str(did), "scope": {"swarm": swarm.id}, "signer": "leader"}))
+                         detail={"directive": str(did), "scope": {"swarm": swarm.id}, "signer": "leader",
+                                 "held": held}))
     await session.flush()
     return await to_dict(session, d)
 
@@ -316,6 +384,39 @@ async def inherited_for(session, leader) -> list[dict]:
     rows = await session.scalars(select(Directive).where(
         Directive.scope_swarm_id == swarm.id, Directive.inherited.is_(True), Directive.status == "open"))
     return [await to_dict(session, d) for d in rows if status_of(d) == "open"]
+
+
+async def leader_own(session, leader) -> list[dict]:
+    """The leader's own directives for its swarm that are open, held or rejected (#548),
+    newest first: so it can see what went out, what waits, and why one was refused."""
+    swarm = await _leader_swarm(session, leader)
+    rows = await session.scalars(select(Directive).where(
+        Directive.scope_swarm_id == swarm.id, Directive.signer == "leader", Directive.issued_by == leader.name,
+        Directive.status.in_(("open", "pending", "rejected"))).order_by(Directive.issued_at.desc()).limit(50))
+    return [await to_dict(session, d) for d in rows if status_of(d) in ("open", "pending", "rejected")]
+
+
+async def decide_held(session, directive_id, action: str, *, admin: str, reason: str | None = None) -> dict:
+    """The admin approves (it goes out now, as the leader signed it) or rejects (with a
+    reason; it never goes out) a held leader directive (#548). Audited."""
+    d = await get(session, directive_id)
+    st = status_of(d)
+    if st != "pending":
+        raise ServiceError(409, "not_pending", f"only a directive waiting for approval can be decided (this one is {st})")
+    if action == "approve":
+        d.status, d.released_at = "open", _now().replace(microsecond=0)
+    elif action == "reject":
+        if not isinstance(reason, str) or not reason.strip():
+            raise ServiceError(422, "reason_required", "say why it is rejected: the leader sees the reason")
+        d.status, d.decision_reason = "rejected", reason.strip()[:MAX_REASON]
+    else:
+        raise ServiceError(404, "not_found", "approve or reject")
+    d.decided_by = admin
+    session.add(AuditLog(actor=admin, action=f"directive_{action}",
+                         detail={"directive": str(d.id), "swarm": d.scope_swarm_id, "issued_by": d.issued_by,
+                                 **({"reason": d.decision_reason} if action == "reject" else {})}))
+    await session.flush()
+    return await to_dict(session, d)
 
 
 async def leader_decides(session, cfg, leader, directive_id, action: str) -> dict:

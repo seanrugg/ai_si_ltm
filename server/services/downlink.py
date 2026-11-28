@@ -60,12 +60,15 @@ async def pull(session, hub: Member, cursor: str | None, now: datetime | None = 
 
     # Directive events: an issue, and (later) a cancel, each its own item.
     events = []
+    # Keyed on when each went out (#548): a held directive approved later is still
+    # delivered to a hub whose cursor passed its issued_at; one never sent is skipped.
     for d in await session.scalars(select(Directive).where(
             or_(Directive.scope_swarm_id.is_(None), Directive.scope_swarm_id == swarm_id),
-            or_(Directive.issued_at >= since, Directive.cancelled_at >= since))):
-        if _aware(d.issued_at) >= since:
-            events.append((directives_service._iso(d.issued_at), "issue", str(d.id), d))
-        if d.cancelled_at is not None and _aware(d.cancelled_at) >= since:
+            Directive.released_at.is_not(None),
+            or_(Directive.released_at >= since, Directive.cancelled_at >= since))):
+        if _aware(d.released_at) >= since:
+            events.append((directives_service._iso(d.released_at), "issue", str(d.id), d))
+        if d.cancelled_at is not None and d.cancel_statement and _aware(d.cancelled_at) >= since:
             events.append((directives_service._iso(d.cancelled_at), "cancel", str(d.id), d))
     events.sort(key=lambda e: e[:3])
     # Times are to the second, so the cursor keeps the last second and every event

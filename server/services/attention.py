@@ -108,8 +108,14 @@ def remember_integrity(state, reports: list[dict], now: datetime | None = None) 
 
 async def _directive_items(session: AsyncSession, now: datetime, declines: int) -> list[dict]:
     items = []
-    live = [d for d in await session.scalars(select(Directive).order_by(Directive.issued_at))
-            if directives.status_of(d, now) == "open"]
+    rows = list(await session.scalars(select(Directive).order_by(Directive.issued_at)))
+    # A leader's directive held for approval (#548): it goes nowhere until the admin decides.
+    for d in rows:
+        if directives.status_of(d, now) == "pending":
+            items.append(_item(f"directive_pending:{d.id}", "directive_pending", "action",
+                               f"A directive from {d.issued_by} waits for your approval: {d.text[:80]}",
+                               "/directives", subject=d.issued_by, since=_aware(d.issued_at)))
+    live = [d for d in rows if directives.status_of(d, now) == "open"]
     acks = await directives.acknowledgements(session, live)
     if declines:
         reasons = [f"{x['member']}: {x['reason']}" if x.get("reason") else x["member"]

@@ -79,13 +79,16 @@ async def leader_issue(request: Request, body: dict, auth: MemberAuth = Depends(
 
 @router.get("/directives")
 async def leader_directives(request: Request, inherited: int = 0, auth: MemberAuth = Depends(current_member)) -> dict:
-    """``?inherited=1``: the old leader's open directives waiting for this leader (#310)."""
+    """The leader's own directives that are open, waiting for approval or rejected, with
+    the reason (#548). ``?inherited=1``: the old leader's open directives waiting for
+    this leader instead (#310)."""
     from server.services import directives
 
-    if not inherited:
-        raise ServiceError(422, "bad_request", "use ?inherited=1")
     async with transaction(request) as session:
-        return {"directives": await directives.inherited_for(session, await session.get(Member, auth.member_id))}
+        leader = await session.get(Member, auth.member_id)
+        if inherited:
+            return {"directives": await directives.inherited_for(session, leader)}
+        return {"directives": await directives.leader_own(session, leader)}
 
 
 @router.post("/directives/{directive_id}/{action}")

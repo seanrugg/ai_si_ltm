@@ -319,6 +319,33 @@ The new leader lists them (`GET /api/directives?inherited=1`) and must
 Unconfirmed ones stay open. The fleet outranks the leader: an admin can cancel
 any directive, and a leader can't cancel the fleet's.
 
+### Approving a leader's directives (#548)
+
+By default a leader's directive goes to its swarm as soon as LTMS accepts it.
+
+**Holding directives for approval.** An admin can make a swarm's leader wait for approval:
+- **Dashboard:** the switch on the swarm's Manage tab, "Wait for my approval before they go to the swarm".
+- **API:** `PATCH /api/admin/swarms/<swarm>/settings` with `{"leader_directives_need_approval": true}`. `GET` reads it.
+
+The change is audited as `swarm_settings_change`. Fleet directives never wait.
+
+**What happens to a held directive:**
+- It is stored as `pending` and isn't delivered: the downlink and `GET /api/members/me/directives` leave it out.
+- It shows in Overview's "Needs attention" and at the top of the Directives page.
+- **Approve** (`POST /api/admin/directives/<id>/approve`) releases it as the leader signed it; nothing is re-signed. It then goes out like any other directive. `released_at` records when.
+- **Reject** (`POST /api/admin/directives/<id>/reject` with `{"reason"}`, required) means it never goes out.
+- Both are audited (`directive_approve` and `directive_reject`).
+- A held directive that reaches its expiry undecided shows as `expired`.
+- Turning approval off leaves already-held directives pending for the admin to decide.
+
+**The hub's downlink keys on `released_at`**, not `issued_at`. So a directive approved hours after it was signed still reaches a hub whose cursor has moved past its issue time.
+
+**The leader:**
+- `GET /api/directives` lists the leader's own directives that are `open`, `pending` or `rejected`, with the `decision_reason`.
+- `POST /api/directives/<id>/cancel` withdraws one. A held directive is cancelled quietly, since the swarm never saw it; an open one gets a signed cancel.
+- A leader may have at most 10 open or pending directives per swarm. The next one gets a 429 `too_many_directives`.
+- In Hermes, the `ltms_recorder` plugin gives the leader `fleet_issue_directive`, `fleet_my_directives` and `fleet_cancel_directive`, and its fleet card says how many directives wait and why the last one was rejected ([../integrations/hermes/README.md](../integrations/hermes/README.md)).
+
 
 ## Introductions (#334)
 

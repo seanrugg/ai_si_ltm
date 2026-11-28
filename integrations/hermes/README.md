@@ -188,6 +188,22 @@ To check anything else, use the read-only FLTMS MCP tools (list_members, list_sw
 
 It is registered even when recording isn't set up. A Hermes too old for `register_skill` gets no skill. In that case, copy `skills/fleet/` to `~/.hermes/skills/fleet/`.
 
+### Leader tools (#548)
+
+When the fleet card says this member leads a swarm, the model can act as leader through three tools:
+
+| Tool | What it does |
+|---|---|
+| `fleet_issue_directive(text, expires_in_days=7)` | Issues a directive to the whole swarm, signed with the member's key. The result says `open` (it went out) or `pending` (the swarm holds the leader's directives for the admin's approval). |
+| `fleet_my_directives()` | Lists the leader's directives that are open, waiting, or rejected with the admin's reason. |
+| `fleet_cancel_directive(id)` | Cancels one, open or still waiting. |
+
+- **Registration.** The tools are registered whenever the card is on, because Hermes registers tools at start, before the plugin knows whether this member leads. The server refuses a member that doesn't lead, and the tool reports `not_leader`.
+- **Only the leader's own rights.** The tools use the leader's existing endpoints, never admin rights. They can't approve, can't touch the fleet's directives, and can have at most 10 directives open or waiting.
+- **Recorded.** Every call is signed into the member's chain like any tool call.
+- **On the card.** The card adds "N of your directives wait for the admin's approval" and the last rejection with its reason.
+- **Approval.** Whether the leader's directives wait is the swarm's setting, an admin switch on the swarm's Manage tab ([docs/swarms.md](../../docs/swarms.md#approving-a-leaders-directives-548)).
+
 ### The read-only FLTMS MCP server
 
 The card names the read-only MCP tools. Connect Hermes to the fleet's `/mcp` endpoint so it can use them. This is the same read-only server any MCP client can use (#107). It can't write, so it is safe beside the member.

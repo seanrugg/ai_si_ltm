@@ -582,6 +582,19 @@ async def cancel_directive(directive_id: str, request: Request, admin: AdminAuth
         return await directives.cancel(session, request.app.state.config, directive_id, actor=f"admin:{admin.username}")
 
 
+@router.post("/admin/directives/{directive_id}/{action}")
+async def decide_held_directive(directive_id: str, action: str, request: Request, body: dict | None = None,
+                                admin: AdminAuth = ADMIN) -> dict:
+    """Approve or reject (``{"reason"}`` required) a leader's directive held for approval (#548)."""
+    from server.services import directives
+
+    if action not in ("approve", "reject"):
+        raise ServiceError(404, "not_found", "use /approve, /reject or /cancel")
+    async with transaction(request) as session:
+        return await directives.decide_held(session, directive_id, action, admin=f"admin:{admin.username}",
+                                            reason=(body or {}).get("reason"))
+
+
 # Fleet health (#381): last heard, heartbeat status, hub health, specs and ping per active member.
 @router.get("/admin/health")
 async def fleet_health(request: Request, admin: AdminAuth = ADMIN) -> dict:
@@ -939,6 +952,27 @@ async def appoint_swarm_leader(name: str, request: Request, body: dict, admin: A
         swarm = await swarms.get_swarm(session, name)
         await swarms.appoint_leader(session, swarm, body, actor=f"admin:{admin.username}")
         return {"swarm": swarm.name, "leader": await swarms.leader_of(session, swarm)}
+
+
+@router.get("/admin/swarms/{name}/settings")
+async def get_swarm_settings(name: str, request: Request, admin: AdminAuth = ADMIN) -> dict:
+    """A swarm's settings (#548): ``leader_directives_need_approval`` (default false)."""
+    from server.services import directives
+
+    async with transaction(request) as session:
+        swarm = await swarms.get_swarm(session, name)
+        return {"swarm": swarm.name, "settings": await directives.swarm_settings(session, swarm)}
+
+
+@router.patch("/admin/swarms/{name}/settings")
+async def patch_swarm_settings(name: str, body: dict, request: Request, admin: AdminAuth = ADMIN) -> dict:
+    """``{"leader_directives_need_approval": true|false}``. Audited ``swarm_settings_change``."""
+    from server.services import directives
+
+    async with transaction(request) as session:
+        swarm = await swarms.get_swarm(session, name)
+        return {"swarm": swarm.name,
+                "settings": await directives.set_swarm_settings(session, swarm, body, admin=f"admin:{admin.username}")}
 
 
 @router.delete("/admin/swarms/{name}/leader")

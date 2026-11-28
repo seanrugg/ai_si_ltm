@@ -1,6 +1,7 @@
 """ltms_recorder: a Hermes Agent plugin that records sessions and tool calls to LTMS (#469),
 plus a daily usage rollup (#470), and tells the model which member it is (#546): a fleet card
 before each turn (``fleet.py``) and the bundled ``fleet`` skill (``skills/fleet/SKILL.md``).
+A leader also gets tools to issue, list and cancel its directives (#548, ``leader.py``).
 
 Hermes loads this directory from ``~/.hermes/plugins/ltms_recorder/`` and calls
 ``register(ctx)``. The logic lives in ``recorder.py`` and ``rollup.py``; this
@@ -16,7 +17,7 @@ from pathlib import Path
 
 log = logging.getLogger("ltms_recorder")
 
-PLUGIN_VERSION = "0.4.0"
+PLUGIN_VERSION = "0.5.0"
 HOOKS = ("on_session_start", "post_tool_call", "on_session_end")
 ROLLUP_HOOKS = ("post_api_request", "api_request_error", "post_compaction")
 
@@ -218,6 +219,8 @@ def register(ctx) -> None:
     if card is not None:
         hooks["on_session_start"] = _then(hooks["on_session_start"], card.on_session_start)
         hooks["pre_llm_call"] = card.on_pre_llm_call
+        from .leader import register_tools
+        register_tools(ctx, card)
     for name, fn in hooks.items():
         ctx.register_hook(name, fn)
 
