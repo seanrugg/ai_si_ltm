@@ -14,7 +14,7 @@ from typing import Any
 
 # What a proposal is for. The gate's purpose rule passes only these; a proposal
 # that only summarises something has no kind here and is dropped (#338).
-KINDS = ("lesson", "answer", "review", "prediction", "prediction-check", "question", "report")
+KINDS = ("lesson", "answer", "review", "prediction", "prediction-check", "question", "report", "directive")
 # The kinds each task kind may propose (#540): one source for the prompt (``{{kinds}}``),
 # the local brain's JSON schema, the loop's binding and the gate (``wrong_kind``).
 ALLOWED_KINDS = {
@@ -24,6 +24,7 @@ ALLOWED_KINDS = {
     "check": ("prediction-check",),
     "reflect": ("lesson", "question", "prediction"),
     "study": ("lesson",),
+    "lead": ("directive", "question"),   # a leader's look at its swarm (#550)
 }
 VERDICTS = ("verified", "refuted", "unsure")
 CHECK_OUTCOMES = ("true", "false", "unclear")
@@ -39,14 +40,16 @@ RECORD = {
     "prediction-check": ("thought", ["prediction-check"]),
     "question": ("communication", ["question"]),
     "report": ("communication", ["directive-report"]),
+    # A leader's directive (#550): issued to the swarm through LTMS, then recorded with its id.
+    "directive": ("communication", ["leader-directive"]),
 }
 
 
 @dataclass
 class Task:
     """One agenda item and its inputs, fetched by the loop."""
-    category: str            # obligations | verify | predictions | reflect | study
-    kind: str                # directive | answer | review | check | reflect | study
+    category: str            # obligations | lead | verify | predictions | reflect | study
+    kind: str                # directive | answer | review | check | reflect | study | lead
     key: str                 # what it is about, e.g. "agent:seq" or "dataset/item"
     text: str                # the task, in words, for a model
     inputs: dict = field(default_factory=dict)  # records, items, observed values

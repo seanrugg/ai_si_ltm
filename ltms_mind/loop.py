@@ -46,7 +46,9 @@ log = logging.getLogger("ltms_mind")
 CYCLE_TAG = "mind_cycle"
 REJECTED_MAX = 10  # rejections listed per wake in the cycle event (#526)
 BRAIN_ERROR = "brain_error"  # a ``rejected`` reason: the brain call itself failed
+REFUSED = "refused"  # a ``rejected`` reason: the server refused a leader's directive (#550)
 MIND_TAG = "mind"
+DIRECTIVE_DAYS = 2  # a mind's directive lapses after this many days unless it says otherwise (#550)
 # The ref a task's own subject must carry, by task kind: the brain can't point elsewhere.
 TASK_REF = {"answer": "answers", "review": "reviews", "check": "checks"}
 
@@ -205,6 +207,7 @@ class Mind:
         self.phase = "start"
         self._signed_in = self._cycle_signed = False
         self._dream: MindDream | None = None
+        self._leads: dict | None = None  # the swarm I lead, from the last sign-in (#550)
 
     # ------------------------------------------------------------------ duties
     def _duties(self, tok: dict, counts: Counter, decide=None) -> tuple[dict | None, list[dict]]:
@@ -212,7 +215,15 @@ class Mind:
         if isinstance(status, dict) and status.get("read") is False:
             if self.client.read_charter() is not None:
                 counts["charter_read"] += 1
-        swarm = self.client.swarm()
+        # Which swarm I lead, too (#550): swarm_info() has ``leads``; a client without it can't lead.
+        view = None
+        if callable(getattr(self.client, "swarm_info", None)):
+            try:
+                view = self.client.swarm_info()
+            except Exception as exc:  # noqa: BLE001 - fall back to the plain read below
+                log.warning("swarm_info failed: %s", exc)
+        swarm = (view or {}).get("swarm") if view is not None else self.client.swarm()
+        self._leads = (view or {}).get("leads") if isinstance(view, dict) else None
         if swarm:
             intro = Introducer(self.client.name, self.cfg.intro_path, self._send_intro, reply_policy="off")
             if intro.check(swarm) is not None:
@@ -299,6 +310,34 @@ class Mind:
         busy = [parse_ts(r.get("ts")) for r in mine if r.get("type") in ("decision", "action")]
         busy = [t for t in busy if t is not None]
         return not busy or now - max(busy) >= timedelta(minutes=cond.idle_min)
+
+    def _lead_due(self, now: datetime) -> bool:
+        """A leader looks at its swarm at most every ``MIND_LEAD_EVERY`` (#550); never when
+        it may not direct at all (``MIND_DIRECTIVES_PER_DAY=0``) or doesn't lead."""
+        if not getattr(self, "_leads", None) or self.cfg.directives_per_day <= 0:
+            return False
+        last = parse_ts(self.state.get("last_lead"))
+        return last is None or (now - last).total_seconds() >= self.cfg.lead_every
+
+    def _issue(self, p: Proposal, cycle: MindDream | None) -> tuple[str | None, str | None]:
+        """Issue a leader's directive through LTMS (#550). Returns (reason, detail) when it
+        isn't issued; on success the proposal's payload carries the directive's id and status."""
+        day = self.now().astimezone().date().isoformat()
+        issued = (self.state.get("directives_issued") or {}).get(day, 0)
+        if issued >= self.cfg.directives_per_day:
+            return gate_mod.OVER_BUDGET, "today's directive cap is reached"
+        days = (p.payload or {}).get("expires_in_days") or DIRECTIVE_DAYS
+        evidence = sorted({k for v in (p.refs or {}).values() for k in (v if isinstance(v, list) else [v])})
+        payload = {"evidence": evidence, **({"cycle": cycle.id} if cycle is not None else {})}
+        try:
+            d = self.client.issue_directive(p.summary, payload=payload, expires_in=float(days) * 86400)
+        except Exception as exc:  # noqa: BLE001 - refused (not the leader, the cap) or offline: nothing written
+            code = getattr(exc, "code", None) or type(exc).__name__
+            return REFUSED, f"{code}: {getattr(exc, 'message', None) or exc}"[:200]
+        self.state["directives_issued"] = {day: issued + 1}
+        p.payload = {**(p.payload or {}), "expires_in_days": days, "directive": d.get("id"),
+                     "status": d.get("status"), "expires_at": d.get("expires_at")}
+        return None, None
 
     def _note_dream(self, now: datetime) -> None:
         cond = self.cfg.dream
@@ -405,6 +444,8 @@ class Mind:
                 detail = gate.detail
                 if reason is None and not budget.can_write():
                     reason, detail = gate_mod.OVER_BUDGET, "today's write cap is reached"
+                if reason is None and p.kind == "directive":
+                    reason, detail = self._issue(p, cycle)
                 if reason:
                     gated[reason] = gated.get(reason, 0) + 1
                     self._reject(counts, task, p.kind, reason, detail)
@@ -480,8 +521,11 @@ class Mind:
         agenda = Agenda(self.client, me=self.client.name, swarm=swarm, family=self.cfg.model_family, now=now,
                         since=parse_ts(self.state.get("last_cycle")), lookback_days=self.cfg.lookback_days,
                         corpus=self.cfg.corpus, study_query=self.cfg.study_query,
-                        read_items=set(self.state.get("read_items") or []), directives=open_directives)
+                        read_items=set(self.state.get("read_items") or []), directives=open_directives,
+                        leads=self._leads if self._lead_due(now) else None)
         tasks = agenda.build(weights=self.cfg.weights, max_tasks=self.cfg.max_tasks, dreaming=dreaming)
+        if any(t.kind == "lead" for t in tasks):
+            self.state["last_lead"] = iso(now)
         counts["tasks"] = len(tasks)
         ctx = Context(member=self.client.name, swarm=(swarm or {}).get("name"), family=self.cfg.model_family,
                       now=iso(now), mode="dreaming" if dreaming else "awake")
