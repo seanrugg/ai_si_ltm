@@ -3,8 +3,9 @@
 ``directives.status`` may also be ``pending`` (held for the admin) or ``rejected``.
 New nullable columns: ``released_at`` (when it went out; the hub's downlink keys
 on it), ``decided_by`` and ``decision_reason``. Existing rows were released when
-they were issued, so ``released_at`` is set to ``issued_at``. Nothing in
-``records`` changes.
+they were issued, so ``released_at`` is set to ``issued_at``. The swarm setting
+lives in ``runtime_settings`` under ``swarm:<swarm id>`` (70 characters), so
+``runtime_settings.key`` widens from 64 to 128. Nothing in ``records`` changes.
 
 Revision ID: 0030
 Revises: 0029
@@ -24,6 +25,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.alter_column("runtime_settings", "key", type_=sa.String(128), existing_type=sa.String(64),
+                    existing_nullable=False)
     op.add_column("directives", sa.Column("released_at", UTCDateTime, nullable=True))
     op.add_column("directives", sa.Column("decided_by", sa.String(128), nullable=True))
     op.add_column("directives", sa.Column("decision_reason", sa.Text(), nullable=True))
@@ -41,3 +44,6 @@ def downgrade() -> None:
     op.drop_column("directives", "decision_reason")
     op.drop_column("directives", "decided_by")
     op.drop_column("directives", "released_at")
+    op.execute("DELETE FROM runtime_settings WHERE length(key) > 64")
+    op.alter_column("runtime_settings", "key", type_=sa.String(64), existing_type=sa.String(128),
+                    existing_nullable=False)

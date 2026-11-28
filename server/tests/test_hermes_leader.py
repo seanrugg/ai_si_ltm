@@ -59,10 +59,10 @@ def test_the_leader_issues_lists_and_cancels_through_its_tools(fleet, admin):
     card.refresh()
     assert 'Your directive "Dock before 22:00" was rejected: Too early' in card.text
 
-    mine = _call(tools.mine)["directives"]
-    assert [(d["text"], d["status"]) for d in mine] == [("Dock before 22:00", "rejected"),
-                                                       ("Report battery twice a day", "open")]
-    assert mine[0]["decision_reason"] == "Too early"
+    mine = {d["text"]: d for d in _call(tools.mine)["directives"]}   # issued in the same second: order is a tie
+    assert {t: d["status"] for t, d in mine.items()} == {"Dock before 22:00": "rejected",
+                                                         "Report battery twice a day": "open"}
+    assert mine["Dock before 22:00"]["decision_reason"] == "Too early"
     gone = _call(tools.cancel, id=out["id"])
     assert gone["ok"] and gone["status"] == "cancelled" and gone["message"] == "Cancelled; members are told."
     assert [d["status"] for d in _call(tools.mine)["directives"]] == ["rejected"]

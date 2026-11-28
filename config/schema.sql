@@ -172,7 +172,7 @@ CREATE TABLE members (
 );
 
 CREATE TABLE runtime_settings (
-	key VARCHAR(64) NOT NULL, 
+	key VARCHAR(128) NOT NULL, 
 	value JSONB NOT NULL, 
 	updated_at TIMESTAMP WITH TIME ZONE NOT NULL, 
 	updated_by VARCHAR(64), 

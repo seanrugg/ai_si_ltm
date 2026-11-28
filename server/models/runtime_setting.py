@@ -20,7 +20,8 @@ class RuntimeSetting(Base):
 
     __tablename__ = "runtime_settings"
 
-    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # 128 (#548): "swarm:<64-hex swarm id>" is 70 characters.
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
     value: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
     updated_by: Mapped[str | None] = mapped_column(String(64))
