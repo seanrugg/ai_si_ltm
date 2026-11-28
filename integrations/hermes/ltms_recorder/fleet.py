@@ -66,8 +66,10 @@ def _directive_text(msg: dict, swarm: dict | None, fleet_key: str | None) -> str
 
 
 def build_card(me: str, view: dict | None, *, directives: list[dict] | None = None, fleet_key: str | None = None,
-               model: str | None = None, server: str | None = None, now: datetime | None = None) -> str:
-    """The card's text from ``/api/swarm`` (``view``: ``{"swarm", "leads"}``) and my directives."""
+               model: str | None = None, server: str | None = None, now: datetime | None = None,
+               own: list[dict] | None = None) -> str:
+    """The card's text from ``/api/swarm`` (``view``: ``{"swarm", "leads"}``), my directives, and
+    (``own``, when I lead) the directives I issued: how many wait for approval, the last refusal (#548)."""
     now = now or datetime.now(UTC)
     swarm = (view or {}).get("swarm")
     leads = (view or {}).get("leads")
@@ -99,6 +101,14 @@ def build_card(me: str, view: dict | None, *, directives: list[dict] | None = No
                 lines.append(f"- {m.get('name')} ({m.get('kind') or '?'}, {role}){tail}")
     if leads and leads.get("name") != (swarm or {}).get("name"):
         lines.append(f"You also lead the swarm {leads.get('name')}.")
+    if own:
+        waiting = sum(1 for d in own if d.get("status") == "pending")
+        if waiting:
+            lines.append(f"{waiting} of your directives wait for the admin's approval (fleet_my_directives).")
+        refused = next((d for d in own if d.get("status") == "rejected"), None)
+        if refused:
+            lines.append(f"Your directive \"{_line(refused.get('text'), 60)}\" was rejected: "
+                         f"{_line(refused.get('decision_reason'), 120)}")
     texts = [t for t in (_directive_text(d, swarm, fleet_key) for d in directives or []) if t]
     if texts:
         lines.append("Open directives (signature verified; your mind decides on them): "
@@ -152,6 +162,7 @@ class FleetCard:
         self._model_fn = model or (lambda: None)
         self.model: str | None = None
         self.text: str | None = None
+        self.leads: dict | None = None     # the swarm this member leads, as of the last refresh
         self.refreshed_at: float | None = None
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -173,9 +184,16 @@ class FleetCard:
             except Exception:  # noqa: BLE001 - an older server, or none: the card goes without them
                 directives = []
             fleet_key = client.fleet_key() if any(d.get("signer") != "leader" for d in directives) else None
+            self.leads = (view or {}).get("leads")
+            own = None
+            if self.leads:
+                try:
+                    own = client.leader_directives()
+                except Exception:  # noqa: BLE001 - an older server: the card goes without them
+                    own = None
             server = str(getattr(getattr(client, "http", None), "base_url", "") or "").rstrip("/") or None
             self.text = build_card(client.name, view, directives=directives, fleet_key=fleet_key,
-                                   model=self.model or self._model_fn(), server=server)
+                                   model=self.model or self._model_fn(), server=server, own=own)
             self.refreshed_at = time.monotonic()
             return True
         except Exception as exc:  # noqa: BLE001 - offline or refused: keep what we had
@@ -188,6 +206,10 @@ class FleetCard:
             self._wake.wait(self.refresh_seconds)
             self._wake.clear()
 
+    def wake(self) -> None:
+        """Refresh soon (after the leader issued or cancelled a directive)."""
+        self._wake.set()
+
     def stop(self) -> None:
         self._stop.set()
         self._wake.set()
@@ -198,6 +220,12 @@ class FleetCard:
         if kwargs.get("model"):
             self.model = str(kwargs["model"])
         self._wake.set()
+
+    def client(self):
+        """The card's client (made on first use). For the leader tools; may raise."""
+        if self._client is None:
+            self._client = self._make_client()
+        return self._client
 
     def on_pre_llm_call(self, *args: Any, **kwargs: Any) -> dict | None:
         """``{"context": card}`` for this turn, or None before the first refresh."""

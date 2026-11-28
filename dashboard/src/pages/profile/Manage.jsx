@@ -10,7 +10,7 @@ import { ErrorNote, StatusBadge } from "../../components/ui.jsx";
 import { api } from "../../api/client.js";
 import { useApi } from "../../api/useApi.js";
 import { plural } from "../../lib/format.js";
-import { LEADER_ABOUT, MEMORY_WIPE, ROOT_KEY_PASTE, WIPE_VS_DELETE } from "../../lib/help.js";
+import { LEADER_ABOUT, LEADER_APPROVAL, MEMORY_WIPE, ROOT_KEY_PASTE, WIPE_VS_DELETE } from "../../lib/help.js";
 import { appointLeader, signAppointment, SwarmKeyError } from "../../lib/swarmKey.js";
 
 export function AppointHub({ swarm, allMembers, busy, act }) {
@@ -166,6 +166,44 @@ export function AppointLeader({ swarm, allMembers, busy, act }) {
   );
 }
 
+// Whether a leader's directives wait for the admin (#548). Off by default.
+export function LeaderApproval({ swarm }) {
+  const path = `/admin/swarms/${encodeURIComponent(swarm.name)}/settings`;
+  const { data, error, loading, reload } = useApi(path);
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const on = Boolean(data?.settings?.leader_directives_need_approval);
+
+  async function toggle() {
+    setBusy(true);
+    setSaveError(null);
+    try {
+      await api(path, { method: "PATCH", body: { leader_directives_need_approval: !on } });
+      reload();
+    } catch (err) {
+      setSaveError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mb-4">
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-bold text-paper-muted">
+        Leader&apos;s directives <HelpTip id={`leader-approval-${swarm.name}`} label="About approving the leader's directives">{LEADER_APPROVAL}</HelpTip>
+      </h3>
+      {error ? <ErrorNote error={error} onRetry={reload} /> : (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" role="switch" aria-checked={on} checked={on} disabled={loading || busy}
+                 onChange={toggle} />
+          Wait for my approval before they go to the swarm
+        </label>
+      )}
+      <ErrorNote error={saveError} />
+    </div>
+  );
+}
+
 export function networkSuggestion(swarm, locations) {
   const names = new Set((swarm.members || []).map((m) => m.name));
   for (const l of locations?.members || []) {
@@ -244,6 +282,7 @@ export function SwarmManage({ swarm, allMembers, location, suggestion, onReload 
         <>
           <AppointHub swarm={swarm} allMembers={allMembers} busy={busy} act={act} />
           <AppointLeader swarm={swarm} allMembers={allMembers} busy={busy} act={act} />
+          <LeaderApproval swarm={swarm} />
 
           <h3 className="mb-2 mt-6 text-base font-bold">Danger zone</h3>
           <div className="rounded-md border border-bad/40 bg-bad/5 p-3">

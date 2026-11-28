@@ -67,8 +67,11 @@ CREATE TABLE directives (
 	cancel_signature VARCHAR(128), 
 	inherited BOOLEAN NOT NULL, 
 	confirmed_by VARCHAR(128), 
+	released_at TIMESTAMP WITH TIME ZONE, 
+	decided_by VARCHAR(128), 
+	decision_reason TEXT, 
 	PRIMARY KEY (id), 
-	CONSTRAINT ck_directives_status CHECK (status IN ('open', 'cancelled'))
+	CONSTRAINT ck_directives_status CHECK (status IN ('pending', 'open', 'rejected', 'cancelled'))
 );
 
 CREATE INDEX idx_directives_issued_at ON directives (issued_at);
@@ -169,7 +172,7 @@ CREATE TABLE members (
 );
 
 CREATE TABLE runtime_settings (
-	key VARCHAR(64) NOT NULL, 
+	key VARCHAR(128) NOT NULL, 
 	value JSONB NOT NULL, 
 	updated_at TIMESTAMP WITH TIME ZONE NOT NULL, 
 	updated_by VARCHAR(64), 

@@ -11,7 +11,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from server.models.base import Base, JSONType, UTCDateTime, utcnow
 
-DIRECTIVE_STATUSES = ("open", "cancelled")
+# pending: a leader's directive held for the admin (#548); rejected: the admin said no.
+DIRECTIVE_STATUSES = ("pending", "open", "rejected", "cancelled")
 
 
 class Directive(Base):
@@ -39,3 +40,7 @@ class Directive(Base):
     # Leader change (#310): an old leader's open directive, waiting for the new leader.
     inherited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     confirmed_by: Mapped[str | None] = mapped_column(String(128))
+    # Approval (#548): when it went out (null on old rows = issued_at), and who decided a held one.
+    released_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    decided_by: Mapped[str | None] = mapped_column(String(128))
+    decision_reason: Mapped[str | None] = mapped_column(Text)

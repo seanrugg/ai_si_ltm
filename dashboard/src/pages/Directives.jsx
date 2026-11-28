@@ -6,9 +6,11 @@ import { useApi } from "../api/useApi.js";
 import HelpTip from "../components/HelpTip.jsx";
 import { EmptyState, ErrorNote, Loading, PageHeader } from "../components/ui.jsx";
 import { localTime, relativeTime } from "../lib/format.js";
-import { DIRECTIVES_ABOUT, DIRECTIVE_CONFIRM } from "../lib/help.js";
+import { DIRECTIVES_ABOUT, DIRECTIVES_PENDING, DIRECTIVE_CONFIRM } from "../lib/help.js";
 
-const STATUS_TEXT = { open: "Open", cancelled: "Cancelled", expired: "Expired" };
+const STATUS_TEXT = {
+  open: "Open", cancelled: "Cancelled", expired: "Expired", pending: "Waiting for approval", rejected: "Rejected",
+};
 
 export function targetText(d) {
   return d.scope?.all ? "All swarms" : d.scope?.swarm_name || d.scope?.swarm || "?";
@@ -85,6 +87,70 @@ export function IssueForm({ swarms, onIssued }) {
   );
 }
 
+// A leader's directive held for approval (#548): approve, or reject with a reason.
+export function PendingDirective({ d, onChanged }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function decide(action, body) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/admin/directives/${d.id}/${action}`, { method: "POST", body });
+      onChanged?.();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="border-t border-ink-line py-3 first:border-t-0" aria-label={`Directive from ${d.issued_by}`}>
+      <p className="italic">“{d.text}”</p>
+      <p className="mt-1 text-xs text-paper-muted">
+        From {d.issued_by}, leader of {targetText(d)} ·{" "}
+        <span title={localTime(d.issued_at)}>{relativeTime(d.issued_at)}</span> · expires{" "}
+        <span title={localTime(d.expires_at)}>{relativeTime(d.expires_at)}</span>
+      </p>
+      {rejecting ? (
+        <form className="mt-2 flex flex-wrap items-end gap-2" aria-label={`Reject the directive from ${d.issued_by}`}
+              onSubmit={(e) => { e.preventDefault(); decide("reject", { reason: reason.trim() }); }}>
+          <label className="flex flex-1 flex-col text-xs text-paper-muted">
+            Why (the leader sees this)
+            <input className="field min-w-[16rem]" maxLength={500} value={reason} required
+                   onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <button type="submit" className="btn btn-danger" disabled={busy || !reason.trim()}>Reject</button>
+          <button type="button" className="btn" onClick={() => { setRejecting(false); setReason(""); }}>Back</button>
+        </form>
+      ) : (
+        <span className="mt-2 flex gap-2">
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => decide("approve")}>Approve</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => setRejecting(true)}>Reject…</button>
+        </span>
+      )}
+      <ErrorNote error={error} />
+    </li>
+  );
+}
+
+export function PendingPanel({ rows, onChanged }) {
+  const pending = (rows || []).filter((d) => d.status === "pending");
+  if (!pending.length) return null;
+  return (
+    <section className="panel mb-6 p-4" aria-labelledby="pending-h">
+      <h2 id="pending-h" className="mb-2 flex items-center gap-2 font-bold">
+        Waiting for your approval ({pending.length})
+        <HelpTip id="directives-pending" label="About directives waiting for approval">{DIRECTIVES_PENDING}</HelpTip>
+      </h2>
+      <ul>{pending.map((d) => <PendingDirective key={d.id} d={d} onChanged={onChanged} />)}</ul>
+    </section>
+  );
+}
+
 function Row({ d, onChanged }) {
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState(null);
@@ -102,7 +168,12 @@ function Row({ d, onChanged }) {
       <td className="px-3 py-2">{d.text}</td>
       <td className="px-3 py-2">{targetText(d)}</td>
       <td className="px-3 py-2">{d.issued_by}<span className="block text-xs text-paper-muted" title={localTime(d.issued_at)}>{relativeTime(d.issued_at)}</span></td>
-      <td className="px-3 py-2">{STATUS_TEXT[d.status] || d.status}</td>
+      <td className="px-3 py-2">
+        {STATUS_TEXT[d.status] || d.status}
+        {d.status === "rejected" && d.decision_reason && (
+          <span className="block text-xs text-paper-muted">{d.decision_reason}</span>
+        )}
+      </td>
       <td className="px-3 py-2">
         {deliveryText(v)}
         {v?.declines?.length > 0 && (
@@ -132,6 +203,7 @@ export default function Directives() {
   return (
     <>
       <PageHeader title="Directives" />
+      <PendingPanel rows={rows} onChanged={reload} />
       <IssueForm swarms={swarms.data} onIssued={reload} />
       {loading && !data ? <Loading what="Loading directives" /> : error ? <ErrorNote error={error} onRetry={reload} /> :
         rows.length === 0 ? (

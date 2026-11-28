@@ -291,6 +291,15 @@ class LTMSClient:
         sig = self.key.sign(b"ltms-directive-v1\n" + raw).signature.hex()
         return self._call("POST", "/api/directives", json={"statement": raw.decode("utf-8"), "signature": sig})
 
+    def leader_directives(self) -> list[dict]:
+        """As a leader: my own directives that are open, waiting for approval or rejected
+        (with ``decision_reason``), newest first (#548). Raises on error."""
+        return list(self._call("GET", "/api/directives").get("directives") or [])
+
+    def cancel_leader_directive(self, directive_id: str) -> dict:
+        """As a leader: cancel one of my swarm's leader directives, open or still waiting (#548)."""
+        return self._call("POST", f"/api/directives/{directive_id}/cancel")
+
     def fleet_key(self) -> str | None:
         """The fleet's public key (#303), to verify directives. None on error."""
         try:
