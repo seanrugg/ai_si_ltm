@@ -1,5 +1,6 @@
 """ltms_recorder: a Hermes Agent plugin that records sessions and tool calls to LTMS (#469),
-plus a daily usage rollup (#470).
+plus a daily usage rollup (#470), and tells the model which member it is (#546): a fleet card
+before each turn (``fleet.py``) and the bundled ``fleet`` skill (``skills/fleet/SKILL.md``).
 
 Hermes loads this directory from ``~/.hermes/plugins/ltms_recorder/`` and calls
 ``register(ctx)``. The logic lives in ``recorder.py`` and ``rollup.py``; this
@@ -15,7 +16,7 @@ from pathlib import Path
 
 log = logging.getLogger("ltms_recorder")
 
-PLUGIN_VERSION = "0.3.0"
+PLUGIN_VERSION = "0.4.0"
 HOOKS = ("on_session_start", "post_tool_call", "on_session_end")
 ROLLUP_HOOKS = ("post_api_request", "api_request_error", "post_compaction")
 
@@ -93,6 +94,41 @@ def rollup_enabled(settings: dict | None) -> bool:
     return (settings or {}).get("rollup", True) is not False
 
 
+def fleet_card_enabled(settings: dict | None) -> bool:
+    return (settings or {}).get("fleet_card", True) is not False
+
+
+def build_fleet_card(settings: dict | None, *, background: bool = True):
+    """The fleet card (#546), with its own read-only client. No network call here."""
+    from .fleet import REFRESH_DEFAULT, FleetCard, client_factory_for
+
+    device_env = os.environ.get("LTMS_DEVICE_ENV")
+    model = None
+    if device_env:
+        from .device import hermes_model
+        model = hermes_model
+    return FleetCard(client_factory_for(device_env), model=model, background=background,
+                     refresh_seconds=(settings or {}).get("fleet_card_refresh_seconds", REFRESH_DEFAULT))
+
+
+def register_skills(ctx) -> list[str]:
+    """Register the bundled skills (``skills/<name>/SKILL.md``) as ``ltms_recorder:<name>``.
+    Older Hermes has no ``register_skill``: then none, and the README says where to copy them."""
+    if not hasattr(ctx, "register_skill"):
+        return []
+    names = []
+    skills_dir = Path(__file__).parent / "skills"
+    for child in sorted(skills_dir.iterdir()) if skills_dir.is_dir() else []:
+        skill_md = child / "SKILL.md"
+        if child.is_dir() and skill_md.exists():
+            try:
+                ctx.register_skill(child.name, skill_md)
+                names.append(child.name)
+            except Exception as exc:  # noqa: BLE001 - a skill must not stop the recorder
+                log.warning("ltms_recorder: skill %s not registered (%s)", child.name, type(exc).__name__)
+    return names
+
+
 def build_rollup():
     from .rollup import Rollup
     return Rollup(_data_dir(), plugin_version=PLUGIN_VERSION)
@@ -126,6 +162,17 @@ def wire(recorder, rollup) -> dict:
             "post_compaction": count_only(rollup.on_post_compaction)}
 
 
+def _then(first, second):
+    """A hook that runs ``first`` then ``second``; ``second`` never breaks Hermes."""
+    def hook(*args, **kwargs):
+        first(*args, **kwargs)
+        try:
+            second(*args, **kwargs)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("ltms_recorder: %s failed (%s)", getattr(second, "__name__", "hook"), type(exc).__name__)
+    return hook
+
+
 def register(ctx) -> None:
     """Hermes entry point. Never raises: a broken recorder must not stop Hermes.
 
@@ -133,6 +180,8 @@ def register(ctx) -> None:
     the device through its handoff, and runs the device's member and mind while it runs.
     """
     device = None
+    card = None
+    register_skills(ctx)  # instructions only: useful even when recording isn't set up
     try:
         use_checkout_client()
         try:
@@ -145,6 +194,7 @@ def register(ctx) -> None:
         else:
             recorder = build_recorder(settings)
         rollup = build_rollup() if rollup_enabled(settings) else None
+        card = build_fleet_card(settings) if fleet_card_enabled(settings) else None
     except KeyError as exc:
         log.warning("ltms_recorder: not started, %s is not set", exc.args[0])
         return
@@ -165,10 +215,15 @@ def register(ctx) -> None:
     if os.environ.get("LTMS_DEVICE_ENV"):
         from .device import follow_session_model
         hooks["on_session_start"] = follow_session_model(hooks["on_session_start"], device)
+    if card is not None:
+        hooks["on_session_start"] = _then(hooks["on_session_start"], card.on_session_start)
+        hooks["pre_llm_call"] = card.on_pre_llm_call
     for name, fn in hooks.items():
         ctx.register_hook(name, fn)
 
     def close() -> None:
+        if card is not None:
+            card.stop()
         if rollup is not None:
             rollup.close(recorder)
         recorder.close()
@@ -176,7 +231,8 @@ def register(ctx) -> None:
             device.stop()  # after the recorder: its last records are in the handoff, signed on the way out
 
     atexit.register(close)
-    log.info("ltms_recorder: recording as %s (mode %s, rollup %s%s)", recorder.client.name,
+    log.info("ltms_recorder: recording as %s (mode %s, rollup %s, fleet card %s%s)", recorder.client.name,
              recorder.settings["record_mode"], "on" if rollup is not None else "off",
+             "on" if card is not None else "off",
              "" if not os.environ.get("LTMS_DEVICE_ENV") else
              (", device member running here" if device is not None else ", device member runs in another process"))

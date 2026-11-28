@@ -230,11 +230,12 @@ def test_register_wires_three_hooks(monkeypatch, tmp_path):
     monkeypatch.setattr(ltms_recorder.atexit, "register", lambda fn: None)
     ctx = _FakeCtx({"record_mode": "summary", "rollup": False})  # rollup wiring: test_hermes_rollup.py
     ltms_recorder.register(ctx)
-    assert set(ctx.hooks) == {"on_session_start", "post_tool_call", "on_session_end"}
+    assert set(ctx.hooks) == {"on_session_start", "post_tool_call", "on_session_end", "pre_llm_call"}  # card: #546
     recorder = ctx.hooks["post_tool_call"].__self__
     assert recorder.settings["record_mode"] == "summary"
     recorder._stop.set()
     recorder._wake.set()
+    ctx.hooks["pre_llm_call"].__self__.stop()
 
 
 def test_register_without_env_does_nothing(monkeypatch):

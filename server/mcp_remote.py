@@ -324,7 +324,7 @@ def create_mcp_server(cfg: ServerConfig, sessionmaker) -> MCPServer:
 
     @mcp.tool()
     async def list_swarms(ctx: Context | None = None) -> list[dict]:
-        """List swarms: name, id, hub name, member count (no keys)."""
+        """List swarms: name, id, hub name, leader name, member count (no keys)."""
         async with sessionmaker() as session:
             scope, _ = await _authorized(session, ctx)
             membership_rows = await session.execute(
@@ -334,18 +334,30 @@ def create_mcp_server(cfg: ServerConfig, sessionmaker) -> MCPServer:
                 .where(SwarmMember.left_at.is_(None))
             )
             by_swarm: dict[str, dict] = {}
+            visible: dict = {}  # member id -> name, for members this caller may see
+            in_a_swarm: set = set()
             for sm, member, swarm in membership_rows:
+                in_a_swarm.add(member.id)
                 if not _visible_member(scope, member.name, swarm.name):
                     continue
+                visible[member.id] = member.name
                 entry = by_swarm.setdefault(
-                    swarm.id, {"name": swarm.name, "hub": None, "member_count": 0}
+                    swarm.id, {"name": swarm.name, "hub": None, "member_count": 0,
+                               "leader_id": swarm.leader_member_id}
                 )
                 entry["member_count"] += 1
                 if sm.role == "hub":
                     entry["hub"] = member.name
+            # The leader (#546), named like the hub: only when the caller may see that member,
+            # judged by the leader's own swarm (it may lead one it isn't in, #310), or as a free agent.
+            free = {e["leader_id"] for e in by_swarm.values() if e["leader_id"] is not None} - in_a_swarm
+            if free:
+                for m in await session.scalars(select(Member).where(Member.id.in_(free))):
+                    if _visible_member(scope, m.name, None):
+                        visible[m.id] = m.name
             return [
                 {"id": swarm_id, "name": entry["name"], "hub": entry["hub"],
-                 "member_count": entry["member_count"]}
+                 "leader": visible.get(entry["leader_id"]), "member_count": entry["member_count"]}
                 for swarm_id, entry in by_swarm.items()
             ]
 
