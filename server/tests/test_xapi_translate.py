@@ -421,3 +421,28 @@ def test_v2_statements_use_only_aiaap_0_12_0_terms():
     for st in (_tool_stmt()[1], record_to_statement(rec, base=V2_BASE, payload=ROLLUP_PAYLOAD)):
         used = set(re.findall(r"https://w3id\.org/xapi-ai/[^\"']+", json.dumps(st)))
         assert used <= defined, used - defined
+
+
+# ---------------------------------------------------------------- context.platform
+from server.xapi.translate import (  # noqa: E402
+    PLATFORM, message_summary_statement, read_to_statement, record_to_statement,
+)
+
+
+def test_every_builder_sets_context_platform():
+    """LRS dashboards group by context.platform; a missing field shows as "none"."""
+    rec = _v2_rec("event", [], seq=3)
+    msg = {"agent": "agent-1", "seq": 3, "hash": "d" * 64, "ts": "2026-11-28T00:00:00Z", "peers": ["robot-2"]}
+    read = {"id": 1, "agent": "agent-1", "version": 1, "item_key": "a.md", "cycle": None,
+            "source": "served", "ts": "2026-11-28T00:00:00Z", "sha256": None}
+    for version in ("2.0.0", "1.0.3"):
+        for st in (
+            record_to_statement(rec, base=V2_BASE, xapi_version=version, payload={"x": 1}),
+            record_to_statement(_v2_rec("action", ["tool-call", "hermes"]), base=V2_BASE, xapi_version=version,
+                                payload=TOOL_PAYLOAD),
+            read_to_statement(read, {"id": "ds1", "name": "Manuals"}, base=V2_BASE, xapi_version=version),
+            message_summary_statement("agent-1", [msg], window_start="a", window_end="b", base=V2_BASE,
+                                      xapi_version=version),
+        ):
+            assert st["object"]["objectType"] == "Activity"  # platform is not allowed with an Agent object
+            assert st["context"]["platform"] == PLATFORM == "LTMS"
