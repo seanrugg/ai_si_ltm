@@ -26,6 +26,12 @@ NAMESPACE = uuid.UUID("19413c7a-d33c-5129-b99b-07d709cef285")
 
 VALID_XAPI_VERSIONS = ("2.0.0", "1.0.3")
 
+# context.platform on every statement: the system that produced it. LRS
+# dashboards group statements by this field ("connected system"); without it
+# they show "none". The objects are always Activities, so the field is allowed
+# in both 1.0.3 and 2.0.0 (it must not be set when the object is an Agent).
+PLATFORM = "LTMS"
+
 # Mapping version 2 (#472, AIAAP 0.12.0 agent harness module): two record kinds
 # get their own statement shape; every other record maps exactly as in v1.
 # Statement ids keep the v1 NAMESPACE: a StatementRef is built from the cause's
@@ -273,7 +279,7 @@ def record_to_statement(
             _activity(base, f"/places/{quote(place, safe='')}", AI + "/activity-type/place", place)  # place may contain spaces
         )
 
-    context: dict = {"contextActivities": {"category": category}}
+    context: dict = {"platform": PLATFORM, "contextActivities": {"category": category}}
     if grouping:
         context["contextActivities"]["grouping"] = grouping
 
@@ -387,6 +393,7 @@ def read_to_statement(read: dict, dataset: dict, *, base: str, xapi_version: str
     item = _activity(base, f"{version_path}/items/{quote(read['item_key'], safe='')}",
                      AI + "/activity-type/dataset-item", read["item_key"])
     context: dict = {
+        "platform": PLATFORM,
         "contextActivities": {
             "parent": [_activity(base, version_path, AI + "/activity-type/dataset", dataset["name"])],
             "grouping": [{"objectType": "Activity", "id": base,
@@ -460,6 +467,7 @@ def message_summary_statement(
             EXT + "message-summary/window-end": window_end,
         }},
         "context": {
+            "platform": PLATFORM,
             "contextActivities": {"category": [
                 {"objectType": "Activity", "id": PROFILE_VERSION,
                  "definition": {"type": "http://adlnet.gov/expapi/activities/profile"}},
