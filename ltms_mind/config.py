@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 
 # Agenda categories, in their fixed order (the epic, #338). The weight of each is
 # the most tasks of that kind one wake may take; 0 turns the category off.
-CATEGORIES = ("obligations", "verify", "predictions", "reflect", "study")
-DEFAULT_WEIGHTS = {"obligations": 3, "verify": 2, "predictions": 2, "reflect": 1, "study": 1}
+CATEGORIES = ("obligations", "lead", "verify", "predictions", "reflect", "study")
+DEFAULT_WEIGHTS = {"obligations": 3, "lead": 1, "verify": 2, "predictions": 2, "reflect": 1, "study": 1}
 
 
 class ConfigError(ValueError):
@@ -116,6 +116,10 @@ class MindConfig:
     dream: DreamCondition = DreamCondition()
     day_dreams: int = 1
     lookback_days: int = 7
+    # A leader's mind (#550): a look at its swarm at most this often, and at most this
+    # many directives a day (0: it never directs).
+    lead_every: float = 6 * 3600.0
+    directives_per_day: int = 2
     study_query: str = ""
     health: bool = True
     paused: bool = False
@@ -242,6 +246,8 @@ def load(env: dict | None = None) -> MindConfig:
             dream=DreamCondition.parse(e.get("MIND_DREAM")),
             day_dreams=max(0, int(e.get("MIND_DAY_DREAMS", "1") or 1)),
             lookback_days=max(1, int(e.get("MIND_LOOKBACK_DAYS", "7") or 7)),
+            lead_every=parse_duration(e.get("MIND_LEAD_EVERY", "6h") or "6h"),
+            directives_per_day=max(0, int(e.get("MIND_DIRECTIVES_PER_DAY", "2") or "2")),
             study_query=e.get("MIND_STUDY_QUERY", "").strip(),
             health=_on(e.get("MIND_HEALTH"), True),
             paused=_on(e.get("MIND_PAUSED"), False),

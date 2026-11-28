@@ -14,7 +14,7 @@ import os
 from ltms_mind.brains.base import ALLOWED_KINDS
 
 HERE = os.path.dirname(__file__)
-KINDS = ("directive", "answer", "review", "check", "reflect", "study")
+KINDS = ("directive", "answer", "review", "check", "reflect", "study", "lead")
 MAX_INPUTS = 24000  # characters of task data passed to a model
 EXAMPLE_KEY = "v3-c7r:120"  # rule 2's example when the task's own key isn't a record key
 
