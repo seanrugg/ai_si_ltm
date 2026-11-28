@@ -1,9 +1,10 @@
 name: ltms_recorder
-version: 0.3.0
+version: 0.4.0
 description: >-
   Records Hermes sessions and every tool call (with the raw result) as signed
   LTMS/FLTMS records, so a fleet can see what the agent actually did, plus one
-  daily usage rollup of bounded counters (never content).
+  daily usage rollup of bounded counters (never content). Tells the model which
+  member it is: a fleet card before each turn and the bundled fleet skill.
 author: LTMS project
 provides_hooks:
   - on_session_start
@@ -12,6 +13,7 @@ provides_hooks:
   - post_api_request
   - api_request_error
   - post_compaction
+  - pre_llm_call
 # Shown by `hermes plugins doctor`; Hermes installs from pyproject.toml beside this file.
 python_dependencies:
   - pynacl>=1.5
@@ -59,3 +61,14 @@ config_schema:
       Send one daily usage rollup: session, tool-call, error-class, model-route
       and token counters for each UTC day. Never prompts, arguments, results,
       paths, setting values or error text. false turns it off entirely.
+  fleet_card:
+    type: boolean
+    default: true
+    description: >-
+      Before each turn, give the model a short card from the fleet server: its
+      member name, swarm, hub, leader, members and open verified directives.
+      Read-only; never blocks a turn; nothing while the server can't be reached.
+  fleet_card_refresh_seconds:
+    type: number
+    default: 300
+    description: How often the card is re-read from the server (at least 30).

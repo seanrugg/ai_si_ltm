@@ -203,7 +203,7 @@ def test_register_in_device_mode(tmp_path, monkeypatch):
     monkeypatch.setattr(dev, "start_device", lambda settings: real(settings, device_factory=Recording, background=False))
     ctx = _Ctx()
     ltms_recorder.register(ctx)
-    assert set(ctx.hooks) == {"on_session_start", "post_tool_call", "on_session_end"}
+    assert set(ctx.hooks) == {"on_session_start", "post_tool_call", "on_session_end", "pre_llm_call"}  # card: #546
     assert made[0].model == "gemma4:31b" and made[0].env["MEMBER_HANDOFF_PATH"] == env["MEMBER_HANDOFF_PATH"]
     ctx.hooks["on_session_start"](session_id="s2", model="glm-4.7-flash:latest", platform="desktop")
     assert made[0].models == ["glm-4.7-flash:latest"]

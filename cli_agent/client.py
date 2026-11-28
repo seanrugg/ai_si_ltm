@@ -325,6 +325,11 @@ class LTMSClient:
             log.warning("swarm lookup failed: %s", exc)
             return None
 
+    def swarm_info(self) -> dict:
+        """The whole ``GET /api/swarm``: ``{"swarm": {..., "roster", "leader"} or None,
+        "leads": {"id", "name"} or None}`` (#546). Raises on error, unlike ``swarm()``."""
+        return self._call("GET", "/api/swarm")
+
     def head_of(self, agent: str) -> dict:
         """Another member's chain head (hub of that member's swarm only)."""
         return self._call("GET", "/api/records/head", params={"agent": agent})

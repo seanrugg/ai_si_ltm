@@ -230,14 +230,14 @@ def test_rollup_false_disables_it(monkeypatch, tmp_path):
         def register_hook(self, name, fn):
             self.hooks[name] = fn
 
-    off = Ctx({"rollup": False})
+    off = Ctx({"rollup": False, "fleet_card": False})   # the card has its own tests (#546)
     ltms_recorder.register(off)
     assert set(off.hooks) == set(ltms_recorder.HOOKS)
     off.hooks["post_tool_call"](tool_name="terminal", args={}, result="ok")
     assert not list((tmp_path / "hermes" / "plugin-data" / "ltms_recorder").glob("rollup-*.json"))
     off.hooks["post_tool_call"].__self__._stop.set()
 
-    on = Ctx({})
+    on = Ctx({"fleet_card": False})
     ltms_recorder.register(on)
     assert set(on.hooks) == set(ltms_recorder.HOOKS) | set(ltms_recorder.ROLLUP_HOOKS)
     on.hooks["post_tool_call"](tool_name="terminal", args={}, result="ok")

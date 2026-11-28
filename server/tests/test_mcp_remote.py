@@ -514,3 +514,62 @@ def test_token_requests_unaffected_by_open_payloads(db_url):
     _initialize(http)
     records = _extract_result(_rpc(http, "tools/call", {"name": "search_records", "arguments": {}}, token=plaintext))
     assert records and "payload" not in records[0]  # the token's own scope (no payloads) applies
+
+
+# --------------------------------------------------------------------------- #
+# list_swarms names the leader (#546), under the same visibility as the hub
+# --------------------------------------------------------------------------- #
+def _swarm_setup(db_url, **overrides):
+    from ltms_contract import public_key_hex
+    from scripts.swarm_key import leader_appointment
+    from server.tests.test_swarms import Home
+
+    http, admin, app = _make_app(db_url, **overrides)
+
+    def db_exec(stmt):
+        async def go():
+            async with app.state.sessionmaker() as session:
+                result = await stmt(session) if callable(stmt) else await session.execute(stmt)
+                await session.commit()
+                return result
+        return http.portal.call(go)
+
+    mesh = Mesh(http, admin)
+    home = Home(mesh, db_exec)
+    hub, mac = mesh.member("jetson-hub", kind="relay"), mesh.member("m4-c2", kind="agent")
+    home.add(mac)
+    home.appoint(hub)
+
+    def appoint_leader(member):
+        appt = leader_appointment(home.root, home.id, member.name, public_key_hex(member.key))
+        r = admin.post(f"/api/admin/swarms/{home.name}/leader", json=appt)
+        assert r.status_code == 200, r.text
+    return http, admin, mesh, home, mac, appoint_leader
+
+
+def _swarms(http, token=None):
+    _initialize(http)
+    return _extract_result(_rpc(http, "tools/call", {"name": "list_swarms", "arguments": {}}, token=token))
+
+
+def test_list_swarms_names_the_leader_or_null(db_url):
+    http, _admin, _mesh, _home, mac, appoint_leader = _swarm_setup(db_url, mcp_read_mode="open",
+                                                                    mcp_open_scope={"types": ["event"]})
+    (swarm,) = _swarms(http)
+    assert swarm["name"] == "echo-base" and swarm["hub"] == "jetson-hub" and swarm["leader"] is None
+    appoint_leader(mac)
+    (swarm,) = _swarms(http)
+    assert swarm["leader"] == "m4-c2" and swarm["member_count"] == 2
+
+
+def test_list_swarms_hides_a_leader_outside_scope(db_url):
+    # A free-agent leader (#310) is named only when the scope can see free agents.
+    http, admin, mesh, _home, _mac, appoint_leader = _swarm_setup(
+        db_url, mcp_read_mode="open", mcp_open_scope={"types": ["event"], "swarms": ["echo-base"]})
+    appoint_leader(mesh.member("claude-lead", kind="assistant", permissions=("contribute",)))
+    (swarm,) = _swarms(http)
+    assert swarm["name"] == "echo-base" and swarm["leader"] is None
+    created = admin.post("/api/admin/mcp/tokens", json={"name": "all", "scope": {"types": ["event"]}})
+    assert created.status_code == 200, created.text
+    (swarm,) = _swarms(http, token=created.json()["token"])
+    assert swarm["leader"] == "claude-lead"
