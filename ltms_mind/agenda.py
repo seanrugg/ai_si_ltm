@@ -3,6 +3,9 @@
 1. **obligations**: directives I accepted and haven't reported on as done or
    couldn't (#341), then questions and messages addressed to me, and questions
    put to my whole swarm, that nobody from me has answered yet.
+1b. **lead** (#550): when I lead my own swarm, one look at its last day (members'
+   activity, failures, help requests, silence, my directives and their declines),
+   at most every ``MIND_LEAD_EVERY``. It may propose a directive or a question.
 2. **verify**: lessons by members of a *different* model family that nobody has
    reviewed yet.
 3. **predictions**: my predictions past ``check_after`` with no check yet.
@@ -63,6 +66,9 @@ def key_of(rec: dict) -> str:
 READ_TRIES = 3        # a read that hits the rate limit waits 1 s, then 2 s, then gives up
 EVIDENCE_MAX = 5      # cited records a reviewer is shown, per lesson
 EVIDENCE_CHARS = 1500  # of each one's payload
+LEAD_WINDOW = timedelta(hours=24)  # how far back a leader looks at its swarm (#550)
+LEAD_FAILURES = 3                  # latest failures shown per member
+LEAD_TEXT = 200                    # characters of a summary or reason shown
 
 
 def ref_keys(rec: dict) -> set[str]:
@@ -108,7 +114,8 @@ def numeric_measure(rec: dict) -> dict | None:
 class Agenda:
     def __init__(self, client, *, me: str, swarm: dict | None, family: str | None, now: datetime,
                  since: datetime | None, lookback_days: int, corpus: int, study_query: str,
-                 read_items: set[str], directives: list[dict] | None = None, sleep=time.sleep) -> None:
+                 read_items: set[str], directives: list[dict] | None = None, leads: dict | None = None,
+                 sleep=time.sleep) -> None:
         self.client, self.me, self.swarm, self.family, self.now = client, me, swarm, family, now
         self.sleep = sleep
         self.lookback = now - timedelta(days=lookback_days)
@@ -117,6 +124,7 @@ class Agenda:
         self.roster = {m.get("name") for m in (swarm or {}).get("roster") or []} - {None}
         self.families = roster_families(swarm)
         self.directives = directives or []
+        self.leads = leads  # the swarm I lead, when a look at it is due (the loop decides)
 
     def _read(self, fn, *args, **kw):
         """A read that waits out the server's rate limit (429), at most READ_TRIES times.
@@ -211,6 +219,58 @@ class Agenda:
                               {"record": r, "asker": r["agent"]}))
         return tasks
 
+    def lead(self) -> list[Task]:
+        """One task for the leader of its own swarm: the swarm's last day, from records (#550)."""
+        if not self.leads or not self.swarm or self.leads.get("name") != self.swarm.get("name"):
+            return []
+        since = iso(self.now - LEAD_WINDOW)
+        roster = [m for m in self.swarm.get("roster") or [] if m.get("name") and m.get("name") != self.me]
+        failures: dict[str, list[dict]] = {}
+        for outcome in FAILURE_OUTCOMES:
+            for r in self._records(outcome=outcome, from_=since, include_payload=False):
+                if self._in_swarm(r) and r.get("agent") != self.me:
+                    failures.setdefault(r["agent"], []).append(r)
+        help_asks: dict[str, list[str]] = {}
+        for r in self._records(tag="help", from_=since, include_payload=False):
+            if self._in_swarm(r) and r.get("agent") != self.me:
+                help_asks.setdefault(r["agent"], []).append(f"{key_of(r)}: {(r.get('summary') or '')[:LEAD_TEXT]}")
+        members, silent = [], []
+        for m in roster:
+            rows = self._records(agent=m["name"], from_=since, include_payload=False)
+            if not rows:
+                silent.append(m["name"])
+            fails = sorted(failures.get(m["name"], []), key=lambda r: r.get("ts") or "", reverse=True)
+            members.append({
+                "name": m["name"], "kind": m.get("kind"), "role": m.get("role"),
+                "spec": (m.get("summary") or "")[:LEAD_TEXT],
+                "records_24h": f"{len(rows)}+" if len(rows) >= self.corpus else len(rows),
+                "last_heard": rows[0].get("ts") if rows else None,
+                "failures": [{"key": key_of(r), "outcome": r.get("outcome"), "ts": r.get("ts"),
+                              "summary": (r.get("summary") or "")[:LEAD_TEXT]} for r in fails[:LEAD_FAILURES]],
+                "help": help_asks.get(m["name"], [])[:LEAD_FAILURES]})
+        try:
+            mine = self._read(self.client.leader_directives)
+        except Exception as exc:  # noqa: BLE001 - an older server or a client without it: no history
+            log.warning("leader directives unavailable: %s", exc)
+            mine = []
+        texts = {d.get("id"): d.get("text") for d in mine}
+        declines = []
+        for r in self._records(tag="directive-ack", from_=iso(self.lookback)):
+            pl = r.get("payload") or {}
+            if pl.get("status") == "declined" and pl.get("directive") in texts:
+                declines.append({"member": r.get("agent"), "directive": (texts[pl["directive"]] or "")[:LEAD_TEXT],
+                                 "reason": (pl.get("reason") or "")[:LEAD_TEXT]})
+        name = self.swarm.get("name")
+        return [Task("lead", "lead", f"swarm:{name}",
+                     f"You lead {name}. Look at its last day and decide whether it needs direction now.",
+                     {"swarm": name, "window_hours": int(LEAD_WINDOW.total_seconds() // 3600), "members": members,
+                      "silent": silent,
+                      "my_directives": [{"id": d.get("id"), "text": (d.get("text") or "")[:LEAD_TEXT],
+                                         "status": d.get("status"), "issued_at": d.get("issued_at"),
+                                         **({"reason": d["decision_reason"]} if d.get("decision_reason") else {})}
+                                        for d in mine[:10]],
+                      "declines": declines[:10]})]
+
     def verify(self) -> list[Task]:
         if not self.family:
             return []  # without my own family I can't tell which lessons are from another one
@@ -301,7 +361,7 @@ class Agenda:
         """Categories in their fixed order, each up to its weight, all up to ``max_tasks``."""
         plan = [("obligations", self.obligations)]
         if dreaming:
-            plan += [("verify", self.verify), ("predictions", lambda: self.predictions(False)),
+            plan += [("lead", self.lead), ("verify", self.verify), ("predictions", lambda: self.predictions(False)),
                      ("reflect", self.reflect), ("study", self.study)]
         else:
             plan += [("predictions", lambda: self.predictions(True))]

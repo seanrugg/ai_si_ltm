@@ -45,7 +45,7 @@ that already signs for the key, as the hub does (below).
 | `MIND_DREAM` | `never` | when deep tasks run: `never`, `always`, `window HH:MM-HH:MM` (local time), `idle N` (minutes) |
 | `MIND_DAY_DREAMS` | `1` | with `window`: dreams allowed per day outside the window |
 | `MIND_MAX_TASKS` | `5` | tasks per wake |
-| `MIND_WEIGHTS` | `obligations=3,verify=2,predictions=2,reflect=1,study=1` | most tasks per category per wake; `0` turns a category off |
+| `MIND_WEIGHTS` | `obligations=3,lead=1,verify=2,predictions=2,reflect=1,study=1` | most tasks per category per wake; `0` turns a category off |
 | `MIND_BRAIN_CALLS` | `10` | brain calls per wake |
 | `MIND_TOKENS` | `20000` | tokens per wake (as the brain reports them) |
 | `MIND_SECONDS` | `300` | time per wake, e.g. `5m` |
@@ -54,6 +54,8 @@ that already signs for the key, as the hub does (below).
 | `MIND_CORPUS` | `200` | recent records compared for novelty, and the size of each agenda query |
 | `MIND_EMBEDDER` | `auto` | `auto` (fastembed if installed, else lexical), `fastembed`, `lexical` |
 | `MIND_LOOKBACK_DAYS` | `7` | how far back verify, reflect and the inbox look |
+| `MIND_LEAD_EVERY` | `6h` | a leader looks at its swarm at most this often (#550) |
+| `MIND_DIRECTIVES_PER_DAY` | `2` | most directives a leader's mind issues a day; `0`: it never leads (#550) |
 | `MIND_STUDY_QUERY` | my swarm's name | the search used to find dataset items to study |
 | `MIND_HEALTH` | `on` | report disk, load and memory levels when they change |
 | `MIND_PLACE` | (none) | `place` on everything the mind writes |
@@ -89,6 +91,12 @@ catches near-copies, not rewordings.
       `couldnt` on (oldest first), then messages addressed to me (`peers` has my
       name) and questions to my whole swarm, since my last cycle, that I
       haven't answered;
+   1b. **lead** (dreaming, #550): when I lead my own swarm, at most every
+      `MIND_LEAD_EVERY`, one look at its last 24 hours. For each member: kind, role,
+      spec, records, when last heard from, latest failures (keys) and help requests
+      (records tagged `help`). Plus who was silent, my own directives (open, waiting
+      or rejected with the reason) and members' declines of them. It may propose
+      one `directive` or a `question` (below);
    2. **verify** (dreaming): lessons from the last `MIND_LOOKBACK_DAYS` by a
       member of a *different* model family that nobody has reviewed. The family
       comes from the lesson's `payload.model_family`, else from the author's
@@ -178,8 +186,10 @@ rejections per wake in `rejected`; beyond that, `rejected_more` counts the rest.
 {"task": {"category": "reflect", "key": "q3-u3:58"}, "kind": "question",
  "reason": "bad_proposal", "detail": "a question needs peers: who it is put to"}
 ```
-`reason` is a gate code above, or `brain_error` when the brain call itself failed
-(e.g. `"ValueError: no JSON object in the reply"`). `detail` is at most 200
+`reason` is a gate code above, `brain_error` when the brain call itself failed
+(e.g. `"ValueError: no JSON object in the reply"`), or `refused` when LTMS
+refused a leader's directive (e.g. `"too_many_directives: …"`, `"not_leader: …"`;
+nothing is written). `detail` is at most 200
 characters. The model's own text is never put on the chain; the log line
 `gated … on <task>` has the rationale.
 
@@ -195,6 +205,7 @@ local brain's JSON schema, the loop's binding and the gate:
 | check | prediction-check |
 | reflect | lesson, question, prediction |
 | study | lesson |
+| lead | directive, question |
 
 Anything else is `wrong_kind`, with a detail like
 `reflect allows lesson, question, prediction; got answer`. Rule 2 of the prompt
@@ -221,6 +232,16 @@ writes is tagged `mind`, and its payload has `task: {category, key}`,
 | `prediction` | `thought` | `prediction` | `payload.claim`, `payload.measure`, `payload.check_after` (ISO 8601) |
 | `prediction-check` | `thought` | `prediction-check` | `refs.checks`, `payload.outcome` (`true`, `false`, `unclear`), `payload.evidence` |
 | `report` | `communication` | `directive-report` | `refs.acts_on: "<me>:<seq of my accepted ack>"`, `payload.directive` (its id), `payload.status` (`done`, `partial`, `couldnt`); `couldnt` needs `payload.reason` |
+| `directive` | `communication` | `leader-directive` | `refs` (evidence); `summary` is the directive's text; optional `payload.expires_in_days` (1–7, default 2). Written only after LTMS accepts it, with `payload.directive` (its id), `payload.status` (`open` or `pending`) and `payload.expires_at` |
+
+**A leader's directives (#550).** A `directive` that passes the gate is issued
+through LTMS (`LTMSClient.issue_directive`), signed with the member's key. Its
+signed payload carries the evidence keys and the cycle id. Then it is recorded.
+- **The leader's limits:** at most `MIND_DIRECTIVES_PER_DAY` (`over_budget`), and
+  everything the server checks: the current leader, its own swarm, the 10 open or
+  pending cap.
+- **The swarm's approval switch (#548):** a held directive is recorded as `pending`.
+- **A near-copy of an earlier `leader-directive` record** is a `duplicate`, like any other.
 
 The duties write: `communication` tagged `introduction`; `perception` tagged
 `health,internal` with `payload.levels` and `payload.previous`; and `event`

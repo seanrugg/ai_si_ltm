@@ -39,6 +39,7 @@ REASONS = (NO_PURPOSE, WRONG_KIND, BAD_PROPOSAL, BAD_REF, NO_EVIDENCE, DUPLICATE
 REF_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}:[1-9][0-9]*$")
 
 MAX_SUMMARY = 500
+MIN_DIRECTIVE_DAYS, MAX_DIRECTIVE_DAYS = 1, 7   # a mind's directive lapses within a week (#550)
 
 
 # ---------------------------------------------------------------------------- embedders
@@ -132,6 +133,11 @@ def shape_error(p: Proposal) -> str | None:
             return f"a report needs payload.status: {', '.join(REPORT_STATUSES)}"
         if p.payload["status"] == "couldnt" and not p.payload.get("reason"):
             return "a 'couldnt' report needs payload.reason"
+    if p.kind == "directive":
+        days = (p.payload or {}).get("expires_in_days")
+        if days is not None and (isinstance(days, bool) or not isinstance(days, (int, float))
+                                 or not MIN_DIRECTIVE_DAYS <= days <= MAX_DIRECTIVE_DAYS):
+            return f"a directive's payload.expires_in_days is {MIN_DIRECTIVE_DAYS} to {MAX_DIRECTIVE_DAYS}"
     if len(p.sources or []) > 16:
         return "at most 16 sources"
     return None
