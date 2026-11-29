@@ -6,6 +6,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useApi } from "../api/useApi.js";
 import { EmptyState, ErrorNote, Loading, PageHeader } from "../components/ui.jsx";
 import NeedsAttention from "../components/NeedsAttention.jsx";
+import CategoryDetail from "../components/CategoryDetail.jsx";
 import { Sparkline, StackedBar, TypeLegend } from "../components/charts.jsx";
 import { isSurge, trend, typeColor, TYPE_ORDER } from "../lib/activity.js";
 import { localTime, plural } from "../lib/format.js";
@@ -49,12 +50,14 @@ export default function Activity() {
   const [params, setParams] = useSearchParams();
   const [includeTelemetry, setIncludeTelemetry] = useState(true);
   const [live, setLive] = useState(false);
-  const [typeFilter, setTypeFilter] = useState(null);
+  // One detail panel (#503): a swarm (card key), a record type, or both.
+  const [selection, setSelection] = useState({ swarm: null, type: null });
+  const typeFilter = selection.type;
   const [pings, setPings] = useState({}); // card key -> timestamp of the last new-activity ping
   const prevTotals = useRef({});
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [openGroup, setOpenGroup] = useState(null); // key of the drill-down panel open below the cards
-  const cardRefs = useRef({}); // card key -> its header button, to return focus to on close
+  const cardRefs = useRef({}); // card key -> its header button
+  const opener = useRef(null); // the control that opened the panel, to return focus to on close
 
   const requested = Number(params.get("hours"));
   const hours = Number.isFinite(requested) && requested >= 1 && requested <= 720 ? requested : 24;
@@ -63,7 +66,9 @@ export default function Activity() {
   const groups = (data?.groups || []).map((g) =>
     includeTelemetry ? g : withoutTelemetry(g)
   );
+  const openGroup = selection.swarm;
   const openGroupData = openGroup ? groups.find((g) => keyOf(g) === openGroup) : undefined;
+  const panelOpen = Boolean(selection.type || openGroupData);
 
   // Summed counts across every group for the type legend, with the same
   // telemetry setting as the cards.
@@ -136,23 +141,35 @@ export default function Activity() {
     setParams({ hours: String(h) });
   }
 
+  // Remember what opened the panel (only when it was closed), so Close and
+  // Escape can hand focus back to it.
+  function select(next) {
+    if (!panelOpen && typeof document !== "undefined") opener.current = document.activeElement;
+    setSelection(next);
+  }
+
   function toggleType(type) {
-    setTypeFilter((current) => (current === type ? null : type));
+    // A chip keeps the open swarm: the panel narrows to that type within it.
+    select({ swarm: selection.swarm, type: selection.type === type ? null : type });
+  }
+
+  function toggleSwarm(groupKey) {
+    if (selection.swarm === groupKey && !selection.type) select({ swarm: null, type: null });
+    else select({ swarm: groupKey, type: null });
   }
 
   function onSegment(groupKey, type) {
-    // A segment click opens the drill-down for that group with the type highlighted.
-    setTypeFilter(type);
-    setOpenGroup(groupKey);
+    // A segment opens that type within that swarm.
+    select({ swarm: groupKey, type });
   }
 
-  function closeDrill(groupKey) {
-    setOpenGroup(null);
-    cardRefs.current[groupKey]?.focus();
-  }
-
-  function clearTypeFilter() {
-    setTypeFilter(null);
+  function closePanel() {
+    const back = opener.current;
+    const fallback = selection.swarm ? cardRefs.current[selection.swarm] : null;
+    setSelection({ swarm: null, type: null });
+    opener.current = null;
+    const target = back && back.isConnected ? back : fallback;
+    target?.focus?.();
   }
 
   // Overview (#380): what needs the admin first, then the activity summary.
@@ -235,8 +252,8 @@ export default function Activity() {
                     <button
                       type="button"
                       aria-expanded={openGroup === key}
-                      aria-controls="drill-panel"
-                      onClick={() => setOpenGroup(openGroup === key ? null : key)}
+                      aria-controls="detail-panel"
+                      onClick={() => toggleSwarm(key)}
                       ref={(el) => (cardRefs.current[key] = el)}
                       className="text-base font-bold text-paper hover:underline bg-transparent border-none p-0 m-0 flex items-center cursor-pointer"
                     >
@@ -273,16 +290,18 @@ export default function Activity() {
         })}
       </ul>
 
-    {openGroupData && (
-      <DrillPanel
+    {panelOpen && (
+      <DetailPanel
         group={openGroupData}
+        type={selection.type}
+        allTotal={groups.reduce((sum, g) => sum + g.total, 0)}
         hours={hours}
         since={data?.since}
         bucketSeconds={data?.bucket_seconds}
-        activeType={typeFilter}
         includeTelemetry={includeTelemetry}
-        onClose={closeDrill}
-        onClear={clearTypeFilter}
+        onWiden={() => setSelection({ swarm: null, type: selection.type })}
+        onClearType={() => setSelection({ swarm: selection.swarm, type: null })}
+        onClose={closePanel}
       />
     )}
     </>
@@ -290,9 +309,90 @@ export default function Activity() {
 }
 
 
-// Drill-down panel (issue #76): opens below one swarm card at a time. Esc or Close
-// returns focus to the card's header button.
-function DrillPanel({ group, hours, since, bucketSeconds, activeType, includeTelemetry, onClose, onClear }) {
+// The detail panel (#76, #503): one panel below the cards, scoped to a swarm,
+// a record type, or a type within a swarm. A breadcrumb shows the scope; each
+// crumb widens it. Esc or Close returns focus to whatever opened it.
+function DetailPanel({ group, type, allTotal, hours, since, bucketSeconds, includeTelemetry, onWiden, onClearType, onClose }) {
+  const key = group ? keyOf(group) : null;
+
+  // One Escape handler for the panel.
+  useEffect(() => {
+    const handler = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  return (
+    <section
+      id="detail-panel"
+      className="mt-6 rounded-lg border border-ink-line bg-ink-raised p-4"
+      aria-label={type ? `${type} records${key ? ` in ${key}` : ""}` : `${key} detail`}
+      aria-live="polite"
+    >
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Scope">
+          <ol className="flex flex-wrap items-center gap-x-1.5 text-base">
+            <li>
+              {key && type ? (
+                <button type="button" onClick={onWiden} className="text-paper-muted underline-offset-2 hover:underline">
+                  All swarms
+                </button>
+              ) : (
+                <span className="text-paper-muted">All swarms</span>
+              )}
+            </li>
+            {key && (
+              <li className="flex items-center gap-x-1.5">
+                <span aria-hidden="true" className="text-paper-faint">›</span>
+                {type ? (
+                  <button type="button" onClick={onClearType} className="font-bold text-paper underline-offset-2 hover:underline">
+                    {key}
+                  </button>
+                ) : (
+                  <h2 aria-current="page" className="font-bold text-paper">{key}</h2>
+                )}
+              </li>
+            )}
+            {type && (
+              <li className="flex items-center gap-x-1.5">
+                <span aria-hidden="true" className="text-paper-faint">›</span>
+                <span aria-hidden="true" className="inline-block h-3 w-3 rounded-sm" style={{ backgroundColor: typeColor(type) }} />
+                <h2 aria-current="page" className="font-mono font-bold text-paper">{type}</h2>
+              </li>
+            )}
+          </ol>
+        </nav>
+        <div className="flex flex-wrap gap-2">
+          {type && (
+            <button type="button" onClick={onClearType} className="btn">
+              Clear type
+            </button>
+          )}
+          <button type="button" onClick={onClose} className="btn">
+            Close
+          </button>
+        </div>
+      </div>
+
+      {type ? (
+        <CategoryDetail
+          type={type}
+          swarm={group ? group.key ?? "none" : undefined}
+          scopeLabel={key || "all swarms"}
+          scopeTotal={group ? group.total : allTotal}
+          hours={hours}
+          includeTelemetry={includeTelemetry}
+        />
+      ) : (
+        <SwarmDetail group={group} hours={hours} since={since} bucketSeconds={bucketSeconds} includeTelemetry={includeTelemetry} />
+      )}
+    </section>
+  );
+}
+
+// A swarm with no type picked: its members and records over time (the former
+// drill-down, issue #76).
+function SwarmDetail({ group, hours, since, bucketSeconds, includeTelemetry }) {
   const key = keyOf(group);
   const navigate = useNavigate();
   const [tableView, setTableView] = useState(false);
@@ -309,39 +409,16 @@ function DrillPanel({ group, hours, since, bucketSeconds, activeType, includeTel
   for (const m of members) for (const t of Object.keys(m.by_type || {})) typesPresent.add(t);
   const showTypes = TYPE_ORDER.filter((t) => typesPresent.has(t));
 
-  // Dismiss on Escape.
-  useEffect(() => {
-    const handler = (e) => e.key === "Escape" && onClose(key);
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose, key]);
-
   if (loading && !data) return <Loading what="Loading members" />;
   if (error) return <ErrorNote error={error} onRetry={reload} />;
 
   return (
-    <section id="drill-panel" className="mt-6 rounded-lg border border-ink-line bg-ink-raised p-4" aria-label="Drill-down">
+    <>
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold">{key}</h2>
-          <p className="text-sm text-paper-muted">{plural(members.length, "member")} · {plural(total, "record")}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {activeType && (
-            <>
-              <span className="text-xs text-paper-muted">Filtered by {activeType}</span>
-              <button type="button" onClick={onClear} className="btn">
-                Clear filter
-              </button>
-            </>
-          )}
-          <button type="button" onClick={() => onClose(key)} className="btn">
-            Close
-          </button>
-          <button type="button" onClick={() => setTableView((v) => !v)} className="btn">
-            {tableView ? "Show as chart" : "Show as table"}
-          </button>
-        </div>
+        <p className="text-sm text-paper-muted">{plural(members.length, "member")} · {plural(total, "record")}</p>
+        <button type="button" onClick={() => setTableView((v) => !v)} className="btn">
+          {tableView ? "Show as chart" : "Show as table"}
+        </button>
       </div>
 
       {members.length === 0 ? (
@@ -381,7 +458,6 @@ function DrillPanel({ group, hours, since, bucketSeconds, activeType, includeTel
                     <StackedBar
                       byType={m.by_type}
                       onSegment={(type) => navigate(timelineUrl({ agent: m.key, type, since }))}
-                      active={activeType}
                       label={`${m.key} by record type`}
                     />
                   </div>
@@ -391,7 +467,7 @@ function DrillPanel({ group, hours, since, bucketSeconds, activeType, includeTel
           </ul>
         </>
       )}
-    </section>
+    </>
   );
 }
 
