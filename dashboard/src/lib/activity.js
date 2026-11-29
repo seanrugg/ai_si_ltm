@@ -65,3 +65,11 @@ export function stack(byType) {
     return { type, count, color: typeColor(type) };
   }).filter((s) => s !== null);
 }
+
+// Orbital view shells (#504): one per TYPE_GROUPS entry, inner to outer.
+export const SHELLS = TYPE_GROUPS.map((g) => g.group);
+
+/** record type -> its shell index (TYPE_GROUPS order). */
+export const TYPE_SHELL = Object.fromEntries(
+  TYPE_GROUPS.flatMap((g, i) => g.types.map((type) => [type, i]))
+);

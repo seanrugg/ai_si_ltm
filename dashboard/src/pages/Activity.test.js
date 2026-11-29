@@ -5,6 +5,10 @@ import { MemoryRouter } from "react-router-dom";
 import Activity from "./Activity.jsx";
 import { useApi } from "../api/useApi.js";
 
+// The orbital views (#504) fetch streams through the client and draw on a canvas.
+vi.mock("../api/client.js", () => ({ api: vi.fn(() => Promise.resolve({ streams: [] })) }));
+HTMLCanvasElement.prototype.getContext = () => null;
+
 // Mirrors the mock pattern in Members.test.js: replace useApi with a fake so the
 // page renders without a server and we can inspect the call it makes.
 let pageData;
@@ -70,6 +74,20 @@ describe("Activity page (#426)", () => {
   });
 });
 
+describe("Activity cards (#504)", () => {
+  it("each swarm card has an orbital view with a hidden per-type summary, and keeps trend and Surge", () => {
+    pageData.groups[0].previous_total = 5; // 10 records vs 5: a surge (isSurge)
+    renderAt("/activity");
+    const list = screen.getByRole("list", { name: "echo-base: records by type" });
+    expect(within(list).getByText("perception: 6 records")).toBeTruthy();
+    expect(within(list).getByText("thought: 0 records")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Free agents: records by type" })).toBeTruthy();
+    expect(screen.getByText("Surge")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "echo-base: records per bucket" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "echo-base by record type" })).toBeNull(); // stacked bar replaced
+  });
+});
+
 describe("Activity detail panel (#503)", () => {
   it("is closed until something is picked", () => {
     renderAt("/activity");
@@ -98,19 +116,24 @@ describe("Activity detail panel (#503)", () => {
     expect(breakdownCalls().at(-1)).toMatchObject({ type: "perception", swarm: "echo-base" });
   });
 
-  it("a bar segment opens that type within that swarm; free agents are swarm=none", () => {
+  it("swarm name then chip opens that type within that swarm; free agents are swarm=none", () => {
     renderAt("/activity");
-    fireEvent.click(screen.getByRole("button", { name: "event: 2 records" }));
+    fireEvent.click(screen.getByRole("button", { name: "Free agents" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^event/ })[0]);
     expect(scope()).toBe("All swarms › Free agents › event");
     expect(breakdownCalls().at(-1)).toMatchObject({ type: "event", swarm: "none" });
   });
 
   it("crumbs widen the scope and Clear type goes back to the swarm", () => {
     renderAt("/activity");
-    fireEvent.click(screen.getByRole("button", { name: "action: 4 records" }));
+    const name = () => screen.getByRole("button", { name: "echo-base" });
+    const chip = () => screen.getAllByRole("button", { name: /^action/ })[0];
+    fireEvent.click(name());
+    fireEvent.click(chip());
     fireEvent.click(within(panel()).getByRole("button", { name: "All swarms" }));
     expect(scope()).toBe("All swarms › action");
-    fireEvent.click(screen.getByRole("button", { name: "action: 4 records" }));
+    fireEvent.click(name());
+    fireEvent.click(chip());
     fireEvent.click(within(panel()).getByRole("button", { name: "Clear type" }));
     expect(scope()).toBe("All swarms › echo-base");
   });
