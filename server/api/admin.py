@@ -873,6 +873,148 @@ async def activity(
         }
 
 
+# Convention tags (#500): reported in ``flags``, never as streams.
+BREAKDOWN_CONVENTION_TAGS = ("telemetry", "internal")
+# Tag lists are counted in Python; above this many rows the counts are a sample.
+BREAKDOWN_ROW_CAP = 20_000
+
+
+@router.get("/admin/activity/breakdown")
+async def activity_breakdown(
+    request: Request,
+    record_type: str = Query(..., alias="type"),
+    hours: int = Query(24, ge=1, le=720),
+    swarm: str | None = None,
+    member: str | None = None,
+    include_telemetry: bool = True,
+    admin: AdminAuth = ADMIN,
+) -> dict:
+    """What makes up one record type in a window (issue #502).
+
+    Streams are record tags (top 8; ``telemetry`` and ``internal`` go to
+    ``flags``), sources are the ``sw`` header (top 5), plus members, a
+    24-bucket series (same math as ``/admin/activity``) and the newest 3
+    records. ``swarm`` is a provenance swarm name or ``none`` (free agents);
+    ``member`` is an agent name. Unknown swarm or member: an empty result.
+    """
+    if record_type not in RECORD_TYPES:
+        raise ServiceError(
+            422, "bad_type", f"unknown type: {record_type}; must be one of {', '.join(RECORD_TYPES)}"
+        )
+    async with transaction(request) as session:
+        now = datetime.now(timezone.utc)
+        since = now - timedelta(hours=hours)
+        since_epoch = since.timestamp()
+        bucket_seconds = hours * 3600 // 24
+
+        if session.bind.dialect.name == "postgresql":
+            bucket = func.cast(
+                func.floor((func.extract("epoch", Record.ts) - literal(since_epoch)) / bucket_seconds),
+                Integer,
+            )
+        else:
+            bucket = func.cast(
+                (func.strftime("%s", Record.ts) - literal(since_epoch)) / bucket_seconds,
+                Integer,
+            )
+
+        def scoped(stmt: Select) -> Select:
+            stmt = (
+                stmt.outerjoin(RecordProvenance, RecordProvenance.record_id == Record.id)
+                .outerjoin(Swarm, Swarm.id == RecordProvenance.swarm_id)
+                .where(Record.type == record_type)
+                .where(Record.ts >= since)
+                .where(Record.ts < now)
+            )
+            if swarm is not None:
+                if swarm == "none":
+                    stmt = stmt.where(RecordProvenance.swarm_id.is_(None))
+                else:
+                    stmt = stmt.where(Swarm.name == swarm)
+            if member is not None:
+                stmt = stmt.where(Record.agent == member)
+            if not include_telemetry:
+                # tags may be SQL NULL; "NOT (NULL @> ...)" is NULL, so keep untagged rows
+                stmt = stmt.where(
+                    or_(Record.tags.is_(None), ~recall._json_list_contains(session, Record.tags, "telemetry"))
+                )
+            return stmt
+
+        series = [0] * 24
+        total = 0
+        bucket_col = bucket.label("bucket")
+        for bucket_idx, n in (
+            await session.execute(scoped(select(bucket_col, func.count(Record.id))).group_by(bucket_col))
+        ).all():
+            series[min(max(int(bucket_idx), 0), 23)] += n
+            total += n
+
+        members = [
+            {"agent": agent, "n": n}
+            for agent, n in (
+                await session.execute(
+                    scoped(select(Record.agent, func.count(Record.id)))
+                    .group_by(Record.agent)
+                    .order_by(func.count(Record.id).desc(), Record.agent)
+                )
+            ).all()
+        ]
+
+        sw_counts: dict[str, int] = defaultdict(int)
+        for sw, n in (await session.execute(scoped(select(Record.sw, func.count(Record.id))).group_by(Record.sw))).all():
+            sw_counts[sw or "unknown"] += n
+        sources = [{"sw": sw, "n": n} for sw, n in sorted(sw_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:5]]
+
+        tag_rows = (
+            await session.execute(
+                scoped(select(Record.tags)).order_by(Record.ts.desc()).limit(BREAKDOWN_ROW_CAP)
+            )
+        ).scalars().all()
+        tag_counts: dict[str, int] = defaultdict(int)
+        flags = {t: 0 for t in BREAKDOWN_CONVENTION_TAGS}
+        untagged = 0
+        for tags in tag_rows:
+            seen = set(tags or [])
+            for t in BREAKDOWN_CONVENTION_TAGS:
+                if t in seen:
+                    flags[t] += 1
+            stream_tags = seen.difference(BREAKDOWN_CONVENTION_TAGS)
+            if not stream_tags:
+                untagged += 1
+            for t in stream_tags:
+                tag_counts[t] += 1
+        streams = [
+            {"tag": t, "n": n} for t, n in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+        ]
+
+        latest = [
+            {"agent": agent, "seq": seq, "ts": ts.isoformat(), "summary": summary}
+            for agent, seq, ts, summary in (
+                await session.execute(
+                    scoped(select(Record.agent, Record.seq, Record.ts, Record.summary))
+                    .order_by(Record.ts.desc(), Record.seq.desc())
+                    .limit(3)
+                )
+            ).all()
+        ]
+
+        return {
+            "type": record_type,
+            "hours": hours,
+            "bucket_seconds": bucket_seconds,
+            "since": since.isoformat(),
+            "total": total,
+            "streams": streams,
+            "flags": flags,
+            "untagged": untagged,
+            "sources": sources,
+            "members": members,
+            "series": series,
+            "latest": latest,
+            "sampled": total > BREAKDOWN_ROW_CAP,
+        }
+
+
 @router.get("/admin/records/{agent}/{seq}")
 async def record_detail(agent: str, seq: int, request: Request, admin: AdminAuth = ADMIN) -> dict:
     async with transaction(request) as session:
