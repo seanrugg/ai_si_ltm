@@ -7,6 +7,7 @@ import { useApi } from "../api/useApi.js";
 import { EmptyState, ErrorNote, Loading, PageHeader } from "../components/ui.jsx";
 import NeedsAttention from "../components/NeedsAttention.jsx";
 import CategoryDetail from "../components/CategoryDetail.jsx";
+import OrbitalView from "../components/OrbitalView.jsx";
 import { Sparkline, StackedBar, TypeLegend } from "../components/charts.jsx";
 import { isSurge, trend, typeColor, TYPE_ORDER } from "../lib/activity.js";
 import { localTime, plural } from "../lib/format.js";
@@ -159,7 +160,7 @@ export default function Activity() {
   }
 
   function onSegment(groupKey, type) {
-    // A segment opens that type within that swarm.
+    // A shell click on a swarm's orbital view opens that type within that swarm.
     select({ swarm: groupKey, type });
   }
 
@@ -272,18 +273,21 @@ export default function Activity() {
                   </span>
                 )}
               </div>
-              <div className="mt-4 flex flex-col md:flex-row md:items-center gap-4">
-                <div className="flex-1">
-                  <Sparkline series={g.series} label={`${key}: records per bucket`} />
-                </div>
-                <div className="flex-1">
-                  <StackedBar
-                    byType={g.by_type}
-                    onSegment={(type) => onSegment(key, type)}
-                    active={typeFilter}
-                    label={`${key} by record type`}
-                  />
-                </div>
+              <div className="mt-2 flex items-center gap-3 px-3 text-paper-muted">
+                <span className="text-xs">Trend</span>
+                <Sparkline series={g.series} label={`${key}: records per bucket`} />
+              </div>
+              <div className="mt-3">
+                <OrbitalView
+                  label={key}
+                  byType={g.by_type}
+                  selectedType={typeFilter}
+                  showSelection={!selection.swarm || selection.swarm === key}
+                  onPickType={(type) => onSegment(key, type)}
+                  hours={hours}
+                  swarm={g.key ?? "none"}
+                  includeTelemetry={includeTelemetry}
+                />
               </div>
             </li>
           );
