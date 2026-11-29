@@ -88,6 +88,37 @@ describe("Activity cards (#504)", () => {
   });
 });
 
+describe("Activity views (#505)", () => {
+  function viewButtons() {
+    return within(screen.getByRole("group", { name: "View" })).getAllByRole("button");
+  }
+
+  it("defaults to Orbital and switches with aria-pressed", () => {
+    renderAt("/activity");
+    expect(viewButtons().map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+      ["Orbital", "true"], ["Phase space", "false"], ["Mesh", "false"],
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Mesh" }));
+    expect(screen.getByRole("button", { name: "Mesh" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("list", { name: "echo-base: records by type" })).toBeNull();
+    expect(useApi).toHaveBeenCalledWith("/admin/activity", { hours: 24, group: "member", swarm: "echo-base" });
+    expect(useApi).toHaveBeenCalledWith("/admin/activity", { hours: 24, group: "member", swarm: "none" });
+  });
+
+  it("restores the view from ?view= on load, and keeps it when the window changes", () => {
+    renderAt("/activity?view=phase&hours=168");
+    expect(screen.getByRole("button", { name: "Phase space" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "24h" }));
+    expect(screen.getByRole("button", { name: "Phase space" }).getAttribute("aria-pressed")).toBe("true");
+    expect(useApi).toHaveBeenLastCalledWith("/admin/activity", { hours: 24, group: "member", swarm: "none" });
+  });
+
+  it("ignores an unknown ?view=", () => {
+    renderAt("/activity?view=bogus");
+    expect(screen.getByRole("button", { name: "Orbital" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
 describe("Activity detail panel (#503)", () => {
   it("is closed until something is picked", () => {
     renderAt("/activity");

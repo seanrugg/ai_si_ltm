@@ -8,6 +8,8 @@ import { EmptyState, ErrorNote, Loading, PageHeader } from "../components/ui.jsx
 import NeedsAttention from "../components/NeedsAttention.jsx";
 import CategoryDetail from "../components/CategoryDetail.jsx";
 import OrbitalView from "../components/OrbitalView.jsx";
+import PhaseView from "../components/PhaseView.jsx";
+import MeshView from "../components/MeshView.jsx";
 import { Sparkline, StackedBar, TypeLegend } from "../components/charts.jsx";
 import { isSurge, trend, typeColor, TYPE_ORDER } from "../lib/activity.js";
 import { localTime, plural } from "../lib/format.js";
@@ -17,6 +19,12 @@ const WINDOWS = [
   { label: "24h", hours: 24 },
   { label: "7d", hours: 168 },
   { label: "30d", hours: 720 },
+];
+// Card views (#505), kept in ?view= (the hash is the page route).
+export const VIEWS = [
+  { id: "orbital", label: "Orbital" },
+  { id: "phase", label: "Phase space" },
+  { id: "mesh", label: "Mesh" },
 ];
 const FREE_AGENTS = "Free agents";
 const REFRESH_MS = 30_000;
@@ -62,6 +70,7 @@ export default function Activity() {
 
   const requested = Number(params.get("hours"));
   const hours = Number.isFinite(requested) && requested >= 1 && requested <= 720 ? requested : 24;
+  const view = VIEWS.some((v) => v.id === params.get("view")) ? params.get("view") : "orbital";
 
   const { data, error, loading, reload } = useApi("/admin/activity", { hours });
   const groups = (data?.groups || []).map((g) =>
@@ -138,8 +147,15 @@ export default function Activity() {
     Object.keys(pings).filter((k) => Date.now() - pings[k] < PING_MS)
   );
 
+  // Window and view share the query string: changing one keeps the other.
+  function setParam(name, value) {
+    const next = new URLSearchParams(params);
+    next.set(name, value);
+    setParams(next);
+  }
+
   function pickWindow(h) {
-    setParams({ hours: String(h) });
+    setParam("hours", String(h));
   }
 
   // Remember what opened the panel (only when it was closed), so Close and
@@ -224,6 +240,19 @@ export default function Activity() {
             />
             Live — refetch every 30 s
           </label>
+          <div role="group" aria-label="View" className="flex flex-wrap gap-2">
+            {VIEWS.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                aria-pressed={view === v.id}
+                onClick={() => setParam("view", v.id)}
+                className={`btn min-h-[44px] ${view === v.id ? "bg-ink-hover font-bold text-paper" : ""}`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
         </form>
       </div>
 
@@ -278,16 +307,28 @@ export default function Activity() {
                 <Sparkline series={g.series} label={`${key}: records per bucket`} />
               </div>
               <div className="mt-3">
-                <OrbitalView
-                  label={key}
-                  byType={g.by_type}
-                  selectedType={typeFilter}
-                  showSelection={!selection.swarm || selection.swarm === key}
-                  onPickType={(type) => onSegment(key, type)}
-                  hours={hours}
-                  swarm={g.key ?? "none"}
-                  includeTelemetry={includeTelemetry}
-                />
+                {view === "orbital" ? (
+                  <OrbitalView
+                    label={key}
+                    byType={g.by_type}
+                    selectedType={typeFilter}
+                    showSelection={!selection.swarm || selection.swarm === key}
+                    onPickType={(type) => onSegment(key, type)}
+                    hours={hours}
+                    swarm={g.key ?? "none"}
+                    includeTelemetry={includeTelemetry}
+                  />
+                ) : (
+                  <MemberViews
+                    view={view}
+                    group={g}
+                    hours={hours}
+                    since={data?.since}
+                    bucketSeconds={data?.bucket_seconds}
+                    includeTelemetry={includeTelemetry}
+                    selectedType={!selection.swarm || selection.swarm === key ? typeFilter : null}
+                  />
+                )}
               </div>
             </li>
           );
@@ -392,6 +433,24 @@ function DetailPanel({ group, type, allTotal, hours, since, bucketSeconds, inclu
       )}
     </section>
   );
+}
+
+// Phase space and mesh (#505) need the swarm's members: one request per card.
+function MemberViews({ view, group, hours, since, bucketSeconds, includeTelemetry, selectedType }) {
+  const key = keyOf(group);
+  const { data, error, loading, reload } = useApi("/admin/activity", {
+    hours, group: "member", swarm: group.key ?? "none",
+  });
+  if (loading && !data) return <Loading what={`Loading ${key} members`} />;
+  if (error) return <ErrorNote error={error} onRetry={reload} />;
+  // Telemetry hidden: totals and by_type lose it here; PhaseView takes it off the perception series.
+  const members = (data?.groups || []).map((m) => (includeTelemetry ? m : withoutTelemetry(m)));
+  if (view === "phase") {
+    return (
+      <PhaseView members={members} scopeLabel={key} since={since} bucketSeconds={bucketSeconds} includeTelemetry={includeTelemetry} />
+    );
+  }
+  return <MeshView members={members} scopeLabel={key} selectedType={selectedType} />;
 }
 
 // A swarm with no type picked: its members and records over time (the former
