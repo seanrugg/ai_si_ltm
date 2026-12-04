@@ -24,6 +24,10 @@ dependencies = [
     "alembic>=1.13",  # issue #97: database migrations
     "python-multipart>=0.0.9",  # issue #237: dataset uploads (multipart form data)
     "maxminddb>=2.5",  # issue #388: offline city database for network location estimates
+    # #557: opentelemetry-api 1.46.0 made get_logger() args keyword-only; fastapi 0.165.x
+    # telemetry still passes them positionally (TypeError in the request path). Pulled in by
+    # fastapi and mcp. Remove this cap once a fastapi release supports 1.46.
+    "opentelemetry-api<1.46",
 ]
 
 [project.optional-dependencies]
