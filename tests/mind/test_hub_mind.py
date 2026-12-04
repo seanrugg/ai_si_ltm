@@ -3,6 +3,7 @@ the hub's own chain, and relay health on change."""
 from __future__ import annotations
 
 import threading
+from datetime import datetime, timedelta, timezone
 
 from cli_agent.hub_main import (
     HubContext,
@@ -68,7 +69,10 @@ def test_the_mind_wakes_on_its_interval_only(tmp_path, server):
 def test_a_directive_is_acknowledged_and_followed(tmp_path, server):
     server.swarm = SWARM
     server.fleet_public = FLEET.verify_key.encode().hex()
-    server.directives = [directive("Report relay health")]
+    # HubMind reads the wall clock (no injectable clock), so the expiry must be relative to now,
+    # not the fixed date the other directive tests pin their clock to.
+    expires = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    server.directives = [directive("Report relay health", expires=expires)]
     _, outbox, _, mind = hub_parts(tmp_path, server)
     mind.wake(0.0)
     acks = [r["payload"]["status"] for r in chain(outbox) if "directive-ack" in (r.get("tags") or [])]
