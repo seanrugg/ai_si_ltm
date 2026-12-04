@@ -16,20 +16,20 @@ from cli_agent.outbox import Outbox
 from ltms_contract import GENESIS_HASH
 from ltms_mind.hub import HubMind, LinkedClient, mind_config
 
-from .conftest import FakeClient
+from .conftest import NOW, FakeClient
 from .test_mind_directives import FLEET, SWARM, directive
 
 HUB = "jetson-hub"
 ENV = {"LTMS_SERVER": "https://ltms.example.org", "LTMS_KEY_PATH": "/etc/hub/jetson-hub.key.json"}
 
 
-def hub_parts(tmp_path, server):
+def hub_parts(tmp_path, server, clock=None):
     client = FakeClient(server, name=HUB)
     outbox = Outbox(tmp_path / "hub-outbox.db")
     link = MemberLink(HUB, client.key, outbox, tmp_path / "hub-head.json", lambda *a, **k: None, "sw-1")
     cfg, every = mind_config({**ENV, "MIND_STATE_PATH": str(tmp_path / "hub-mind.json")},
                              str(tmp_path / "hub-head.json"))
-    return client, outbox, link, HubMind(cfg, every, client, link, threading.Lock(), now=0.0)
+    return client, outbox, link, HubMind(cfg, every, client, link, threading.Lock(), now=0.0, clock=clock)
 
 
 def chain(outbox):
@@ -69,10 +69,20 @@ def test_a_directive_is_acknowledged_and_followed(tmp_path, server):
     server.swarm = SWARM
     server.fleet_public = FLEET.verify_key.encode().hex()
     server.directives = [directive("Report relay health")]
-    _, outbox, _, mind = hub_parts(tmp_path, server)
+    _, outbox, _, mind = hub_parts(tmp_path, server, clock=lambda: NOW)  # the directives' timeline
     mind.wake(0.0)
     acks = [r["payload"]["status"] for r in chain(outbox) if "directive-ack" in (r.get("tags") or [])]
     assert acks == ["received", "accepted"]           # no brain: no reason to decline
+
+
+def test_the_hub_mind_reads_its_injected_clock_for_directive_expiry(tmp_path, server):
+    server.swarm = SWARM
+    server.fleet_public = FLEET.verify_key.encode().hex()
+    server.directives = [directive("Report relay health", expires="2026-11-24T04:00:00Z")]
+    later = NOW.replace(hour=5)                            # an hour after it expired
+    _, outbox, _, mind = hub_parts(tmp_path, server, clock=lambda: later)
+    mind.wake(0.0)
+    assert not [r for r in chain(outbox) if "directive-ack" in (r.get("tags") or [])]
 
 
 def test_the_mind_reports_no_machine_health_hub_health_does(tmp_path, server):

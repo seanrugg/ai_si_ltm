@@ -26,7 +26,8 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from datetime import datetime
 
 from ltms_mind.embed import EmbeddedMind, LinkedClient, embedded_config, parse_every
 
@@ -54,12 +55,13 @@ class HubMind(EmbeddedMind):
 
     label = "Hub: mind"
 
-    def __init__(self, cfg, every: float, client, link, lock: threading.Lock, now: float) -> None:
+    def __init__(self, cfg, every: float, client, link, lock: threading.Lock, now: float, *,
+                 clock: Callable[[], datetime] | None = None) -> None:
         from ltms_mind.brains.none import NoBrain
         from ltms_mind.gate import LexicalEmbedder
 
         super().__init__(cfg, every, client, link.append, lambda: link.head, lock, now,
-                         brain=NoBrain(), embedder=LexicalEmbedder())
+                         brain=NoBrain(), embedder=LexicalEmbedder(), clock=clock)
 
 
 def extension(ctx) -> HubMind | None:
