@@ -24,6 +24,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable, Mapping
+from datetime import datetime
 
 log = logging.getLogger(__name__)
 
@@ -104,11 +105,14 @@ class EmbeddedMind:
     label = "mind"
 
     def __init__(self, cfg, every: float, client, sign: Callable[..., dict], head: Callable[[], dict],
-                 lock: threading.Lock, now: float, *, brain=None, embedder=None) -> None:
+                 lock: threading.Lock, now: float, *, brain=None, embedder=None,
+                 clock: Callable[[], datetime] | None = None) -> None:
+        """``now`` is the host's monotonic time for scheduling wakes; ``clock`` is the
+        wall clock the mind reads (directive expiry, timestamps). Tests pin ``clock``."""
         from ltms_mind import brains
         from ltms_mind.gate import make_embedder
 
-        self.cfg, self.every = cfg, every
+        self.cfg, self.every, self.clock = cfg, every, clock
         self.next = now  # the first wake comes straight away: introduction and charter
         self.brain = brain if brain is not None else brains.make(cfg.brain, cfg)
         self.embedder = embedder if embedder is not None else make_embedder(cfg.embedder)
@@ -137,7 +141,7 @@ class EmbeddedMind:
 
         self.next = now + self.every
         try:
-            return Mind(self.cfg, self.client, self.brain, embedder=self.embedder).wake()
+            return Mind(self.cfg, self.client, self.brain, embedder=self.embedder, now=self.clock).wake()
         except Exception:  # the mind must never stop its host
             log.exception("%s wake failed", self.label)
             return None
