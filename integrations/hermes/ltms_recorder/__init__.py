@@ -18,7 +18,7 @@ from pathlib import Path
 log = logging.getLogger("ltms_recorder")
 
 PLUGIN_VERSION = "0.5.0"
-HOOKS = ("on_session_start", "post_tool_call", "on_session_end")
+HOOKS = ("on_session_start", "post_tool_call", "on_session_end", "post_llm_call")
 ROLLUP_HOOKS = ("post_api_request", "api_request_error", "post_compaction")
 
 
@@ -140,7 +140,8 @@ def wire(recorder, rollup) -> dict:
     if rollup is None:
         return {"on_session_start": recorder.on_session_start,
                 "post_tool_call": recorder.on_post_tool_call,
-                "on_session_end": recorder.on_session_end}
+                "on_session_end": recorder.on_session_end,
+                "post_llm_call": recorder.on_post_llm_call}
 
     def both(record, count):
         def hook(*args, **kwargs):
@@ -158,6 +159,7 @@ def wire(recorder, rollup) -> dict:
     return {"on_session_start": both(recorder.on_session_start, rollup.on_session_start),
             "post_tool_call": both(recorder.on_post_tool_call, rollup.on_post_tool_call),
             "on_session_end": both(recorder.on_session_end, rollup.on_session_end),
+            "post_llm_call": recorder.on_post_llm_call,  # conversation turn (#559); not counted
             "post_api_request": count_only(rollup.on_post_api_request),
             "api_request_error": count_only(rollup.on_api_request_error),
             "post_compaction": count_only(rollup.on_post_compaction)}

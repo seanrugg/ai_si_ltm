@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 from collections import deque
@@ -49,6 +50,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 REDACTED = "[redacted]"
 SESSION_TAGS = ["hermes", "session"]
 TOOL_TAGS = ["hermes", "tool-call"]
+CONVERSATION_TAGS = ["hermes", "conversation"]  # plus "heard" or "said" (#559)
+MAX_TEXT_BYTES = 12 * 1024        # message text kept per record; the payload stays under MAX_PAYLOAD_BYTES
+SPEAKER_PREFIX = re.compile(r"^\[([^\[\]\n]{1,40})\]\s+")  # "[Devy] Tell me a story" -> "Devy"
 
 
 # ---------------------------------------------------------------- pure helpers
@@ -267,6 +271,80 @@ def tool_call_record(
     return summary, payload, header
 
 
+def message_text(value: Any) -> str:
+    """A chat message as plain text. Handles strings, content-part lists and message dicts."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("utf-8", errors="replace")
+    if isinstance(value, dict):
+        return message_text(value.get("content", value.get("text", "")))
+    if isinstance(value, (list, tuple)):
+        parts = []
+        for part in value:
+            if isinstance(part, dict):
+                if part.get("type", "text") == "text":
+                    parts.append(message_text(part.get("text", "")))
+            else:
+                parts.append(message_text(part))
+        return "\n".join(p for p in parts if p)
+    return str(value)
+
+
+def conversation_records(
+    *,
+    user_message: Any,
+    assistant_response: Any,
+    session_id: str | None,
+    turn_id: Any,
+    model: str | None,
+    platform: Any,
+    settings: dict[str, Any],
+) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """``(summary, payload, header)`` for what Hermes heard and said in one turn (#559).
+
+    Two ``communication`` records: ``heard`` (direction ``in``) and ``said`` (``out``).
+    ``full`` keeps the text; ``summary`` keeps only its length; ``off`` records nothing.
+    A leading ``[Name] `` on the user message (a front end's speaker tag) sets ``speaker``.
+    """
+    mode = settings["record_mode"]
+    if mode == "off":
+        return []
+    out = []
+    for direction, verb, raw in (("in", "heard", user_message), ("out", "said", assistant_response)):
+        text = message_text(raw)
+        if not text.strip():
+            continue
+        payload: dict[str, Any] = {
+            "direction": direction,
+            "session_id": session_id,
+            "turn_id": None if turn_id is None else str(turn_id),
+            "model": model,
+            "platform": None if platform is None else str(platform),
+            "record_mode": mode,
+            "chars": len(text),
+        }
+        if direction == "in":
+            m = SPEAKER_PREFIX.match(text)
+            if m:
+                payload["speaker"] = m.group(1).strip()
+        if mode == "full":
+            kept, cut = truncate_text(text, MAX_TEXT_BYTES)
+            payload["text"] = kept
+            payload["text_truncated"] = cut
+            summary = clip_summary(f"{verb}: {' '.join(text.split())}")
+        else:
+            summary = f"{verb}: {len(text)} chars"
+        # Belt and braces: never exceed the payload limit, whatever the ids hold.
+        while len(_json_bytes(payload)) > MAX_PAYLOAD_BYTES and payload.get("text"):
+            payload["text"], _ = truncate_text(payload["text"], len(payload["text"].encode("utf-8")) // 2)
+            payload["text_truncated"] = True
+        out.append((summary, payload, {"tags": [*CONVERSATION_TAGS, verb]}))
+    return out
+
+
 # ---------------------------------------------------------------- chain start
 
 def save_head(path: str | Path | None, seq: int, last_hash: str) -> None:
@@ -397,6 +475,23 @@ class Recorder:
                 self._enqueue("action", summary, payload, header)
         except Exception as exc:  # noqa: BLE001 - never break Hermes
             log.warning("ltms_recorder: tool call not recorded (%s)", type(exc).__name__)
+
+    def on_post_llm_call(self, session_id: Any = None, turn_id: Any = None, user_message: Any = None,
+                         assistant_response: Any = None, model: Any = None, platform: Any = None,
+                         **_: Any) -> None:
+        """One conversation turn: what Hermes heard and what it said (#559)."""
+        try:
+            with self._state_lock:
+                sid = self.session_id if session_id is None else str(session_id)
+                records = conversation_records(
+                    user_message=user_message, assistant_response=assistant_response, session_id=sid,
+                    turn_id=turn_id, model=self.model if model is None else str(model), platform=platform,
+                    settings=self.settings,
+                )
+                for summary, payload, header in records:
+                    self._enqueue("communication", summary, payload, header)
+        except Exception as exc:  # noqa: BLE001 - never break Hermes
+            log.warning("ltms_recorder: conversation turn not recorded (%s)", type(exc).__name__)
 
     def on_session_end(self, session_id: Any = None, completed: Any = None, interrupted: Any = None,
                        model: Any = None, platform: Any = None, **_: Any) -> None:
