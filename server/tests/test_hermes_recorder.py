@@ -1,6 +1,7 @@
 """Hermes recorder plugin (#469): plain functions driven with fake hook payloads."""
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import sys
@@ -19,7 +20,10 @@ sys.path.insert(0, str(ROOT / "integrations" / "hermes"))
 import ltms_recorder  # noqa: E402
 from ltms_recorder.recorder import (  # noqa: E402
     MAX_PAYLOAD_BYTES,
+    MAX_SUMMARY,
     Recorder,
+    conversation_records,
+    message_text,
     looks_like_error,
     redact,
     tool_call_record,
@@ -230,7 +234,8 @@ def test_register_wires_three_hooks(monkeypatch, tmp_path):
     monkeypatch.setattr(ltms_recorder.atexit, "register", lambda fn: None)
     ctx = _FakeCtx({"record_mode": "summary", "rollup": False})  # rollup wiring: test_hermes_rollup.py
     ltms_recorder.register(ctx)
-    assert set(ctx.hooks) == {"on_session_start", "post_tool_call", "on_session_end", "pre_llm_call"}  # card: #546
+    assert set(ctx.hooks) == {"on_session_start", "post_tool_call", "on_session_end", "pre_llm_call",  # card: #546
+                              "post_llm_call"}  # conversation turns: #559
     recorder = ctx.hooks["post_tool_call"].__self__
     assert recorder.settings["record_mode"] == "summary"
     recorder._stop.set()
@@ -340,3 +345,84 @@ def test_unwrap_bridge_edge_cases():
     one = {"name": "x", "arguments": '{"k": 2}'}
     assert unwrap_bridge("tool_call", one) == ("x", {"k": 2}, ["x"])
     assert unwrap_bridge("tool_call", {"calls": []}) == ("tool_call", {"calls": []}, [])
+
+
+# ---------------------------------------------------------------- conversation turns (#559)
+
+def _turn(rec: Recorder, user="[Devy] Tell me a story about a dragon.", reply="Once upon a time, a small dragon...",
+          **extra):
+    rec.on_session_start(session_id="s9", model="qwen4:35b", platform="api_server")
+    rec.on_post_llm_call(session_id="s9", turn_id="t1", user_message=user, assistant_response=reply,
+                         model="qwen4:35b", platform="api_server", **extra)
+    rec.on_session_end(session_id="s9", completed=True, interrupted=False, model="qwen4:35b")
+
+
+def test_a_turn_becomes_heard_and_said_communication_records(agent, tmp_path):
+    rec = Recorder(agent, outbox=Outbox(tmp_path / "o.db"), head_path=tmp_path / "head.json")
+    _turn(rec)
+    recs = _records(agent)
+    assert [r["type"] for r in recs] == ["event", "communication", "communication", "event"]
+    for prev, cur in itertools.pairwise(recs):
+        assert cur["prev_hash"] == prev["hash"]
+    for r in recs:
+        verify_record(r, bytes(agent.key.verify_key))
+    heard, said = recs[1], recs[2]
+    assert heard["tags"] == ["hermes", "conversation", "heard"]
+    assert heard["summary"] == "heard: [Devy] Tell me a story about a dragon."
+    assert heard["payload"]["text"] == "[Devy] Tell me a story about a dragon."
+    assert heard["payload"]["direction"] == "in" and heard["payload"]["speaker"] == "Devy"
+    assert heard["payload"]["session_id"] == "s9" and heard["payload"]["turn_id"] == "t1"
+    assert heard["payload"]["platform"] == "api_server" and heard["payload"]["model"] == "qwen4:35b"
+    assert said["tags"] == ["hermes", "conversation", "said"]
+    assert said["payload"]["direction"] == "out" and "speaker" not in said["payload"]
+    assert said["payload"]["text"] == "Once upon a time, a small dragon..."
+    assert said["payload"]["text_truncated"] is False
+
+
+def test_no_speaker_tag_means_no_speaker_and_multiline_summary_is_one_line():
+    settings = resolve_settings({})
+    (heard, said) = conversation_records(user_message="What's [this]?", assistant_response="Line one.\n\nLine two.",
+                                         session_id="s", turn_id=None, model="m", platform="cli", settings=settings)
+    assert "speaker" not in heard[1]
+    assert said[0] == "said: Line one. Line two."
+    assert said[1]["text"] == "Line one.\n\nLine two."  # the payload keeps the text as written
+
+
+def test_long_messages_are_truncated_within_limits():
+    settings = resolve_settings({})
+    long = "word " * 20000  # ~100 KB
+    records = conversation_records(user_message=long, assistant_response=long, session_id="s", turn_id="t",
+                                   model="m", platform="cli", settings=settings)
+    assert len(records) == 2
+    for summary, payload, _ in records:
+        assert len(summary) <= MAX_SUMMARY
+        assert payload["text_truncated"] is True and payload["chars"] == len(long)
+        assert len(json.dumps(payload, ensure_ascii=False).encode()) <= MAX_PAYLOAD_BYTES
+
+
+def test_summary_mode_keeps_length_not_text_and_off_mode_records_no_turns(mesh):
+    a = mesh.member("hermes-conv-summary", kind="agent")
+    _turn(Recorder(a, settings={"record_mode": "summary"}), user="secret plan", reply="secret answer")
+    heard, said = _records(a)[1:3]
+    assert "text" not in heard["payload"] and heard["payload"]["chars"] == len("secret plan")
+    assert "secret" not in heard["summary"] and "secret" not in said["summary"]
+
+    b = mesh.member("hermes-conv-off", kind="agent")
+    _turn(Recorder(b, settings={"record_mode": "off"}))
+    assert [r["type"] for r in _records(b)] == ["event", "event"]
+
+
+def test_turn_hook_never_raises_and_skips_empty_sides(agent):
+    rec = Recorder(agent)
+    rec.on_post_llm_call()  # nothing at all
+    rec.on_post_llm_call(user_message="   ", assistant_response=None, future_field=1)
+    rec.on_post_llm_call(user_message=object(), assistant_response=b"\xff bytes")
+    rec.flush()
+    recs = _records(agent)
+    assert [r["type"] for r in recs] == ["communication", "communication"]  # the object() and the bytes
+
+
+def test_message_text_handles_content_parts_and_message_dicts():
+    assert message_text([{"type": "text", "text": "Hi"}, {"type": "image_url", "image_url": {}}, "there"]) == "Hi\nthere"
+    assert message_text({"role": "user", "content": "Hello"}) == "Hello"
+    assert message_text(None) == ""

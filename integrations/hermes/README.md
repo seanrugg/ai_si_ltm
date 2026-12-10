@@ -1,6 +1,6 @@
 # Hermes Agent integration: `ltms_recorder`
 
-A [Hermes Agent](https://hermes-agent.nousresearch.com/) plugin that records what the agent **actually did** to LTMS: one signed record when a session starts, one for **every tool call** (with the tool's raw result), and one when the session ends. Once a day it also sends a [rollup](#daily-rollup) of usage counters.
+A [Hermes Agent](https://hermes-agent.nousresearch.com/) plugin that records what the agent **actually did** to LTMS: one signed record when a session starts, one for **every tool call** (with the tool's raw result), two for **every conversation turn** (what it heard and what it said), and one when the session ends. Once a day it also sends a [rollup](#daily-rollup) of usage counters.
 
 The plugin runs from Hermes's own lifecycle hooks, so it records every call whether or not the model "decides" to. It records the tool's result as returned, not the model's summary of it. That makes it possible to tell real actions from text that only looks like them: a model that claims a result without calling the tool leaves no `action` record.
 
@@ -18,6 +18,8 @@ It also tells the model **which member it is** (#546): a [fleet card](#the-fleet
 |---|---|---|---|
 | Session starts | `event` "Hermes session started" | `hermes,session` | `session_id`, `model`, `platform` |
 | Each tool call | `action` "`<tool>` ok\|error (`<ms>` ms)" | `hermes,tool-call` | `tool_name`, `ok`, `duration_ms`, `session_id`, `task_id`, `model`, `record_mode`; in `full` mode also `args` (redacted) and `result_raw` |
+| Each conversation turn (#559) | `communication` "heard: `<text>`" | `hermes,conversation,heard` | `direction: "in"`, `speaker` (from a leading `[Name] `), `chars`, `session_id`, `turn_id`, `model`, `platform`, `record_mode`; in `full` mode also `text` and `text_truncated` |
+| | `communication` "said: `<text>`" | `hermes,conversation,said` | the same, with `direction: "out"` and no `speaker` |
 | Session ends | `event` "Hermes session completed: N tool calls, M errors" | `hermes,session` | the counts, `completed`, `interrupted` |
 
 - **`ok`** is a best guess. Hermes has no separate error flag, so a result counts as an error when it is a JSON object with a truthy `error`, `success: false`, `ok: false` or `isError: true`, or text that starts with `Error`.
@@ -26,18 +28,20 @@ It also tells the model **which member it is** (#546): a [fleet card](#the-fleet
 - **Limits.**
   - `result_raw` is cut to `max_result_bytes` (default 8192), with `result_truncated: true`.
   - `args` over 4 KB are kept as truncated text, with `args_truncated: true`.
+  - Conversation `text` is cut to 12 KB, with `text_truncated: true`; `chars` keeps the full length.
   - A payload never exceeds 16 KB, and a summary never exceeds 280 characters.
+- **Conversation turns** come from Hermes's `post_llm_call` hook, once per turn, from any platform (CLI, Desktop, API server, gateway). A side with no text (for example a turn that only called tools) is skipped. They appear in the dashboard's Conversation view alongside other members' speech. A front end that knows who is speaking can prefix the message with `[Name] `, as cymface does, and the record's `speaker` is set from it.
 - **Redaction.** Any argument whose name contains one of `redact_keys` (case-insensitive, at any depth) is stored as `[redacted]`.
 
 ### Modes (`record_mode`)
 
-| Mode | Session records | Tool-call records | Tool arguments and results |
-|---|---|---|---|
-| `full` (default) | yes | yes | yes, redacted and truncated |
-| `summary` | yes | yes | **no**: tool name, outcome and timing only |
-| `off` | yes, with counts | no | no |
+| Mode | Session records | Tool-call records | Tool arguments and results | Conversation turns |
+|---|---|---|---|---|
+| `full` (default) | yes | yes | yes, redacted and truncated | yes, with the text |
+| `summary` | yes | yes | **no**: tool name, outcome and timing only | yes, length only, **no text** |
+| `off` | yes, with counts | no | no | no |
 
-Use `summary` or `off` wherever tool content must not leave the device.
+Use `summary` or `off` wherever tool or conversation content must not leave the device.
 
 ## Install
 
