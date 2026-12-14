@@ -41,9 +41,9 @@ def _clean_lines(value) -> str | list[str] | None:
 
 
 def validate(data) -> dict:
-    """The usable part of a parsed pack. Raises ValueError if nothing in it is usable."""
+    """The usable part of a parsed pack. Raises TypeError or ValueError if nothing in it is usable."""
     if not isinstance(data, dict):
-        raise ValueError("a voice pack is a JSON object of themes")
+        raise TypeError("a voice pack is a JSON object of themes")
     pack: dict[str, dict] = {}
     for theme, voice in data.items():
         if not (isinstance(theme, str) and _NAME.match(theme) and isinstance(voice, dict)):
@@ -70,7 +70,7 @@ def load(path: str | None) -> dict:
         if p.stat().st_size > MAX_BYTES:
             raise ValueError(f"the voice pack is larger than {MAX_BYTES // 1024} KB")
         pack = validate(json.loads(p.read_text(encoding="utf-8")))
-    except (OSError, ValueError) as exc:  # JSONDecodeError is a ValueError
+    except (OSError, TypeError, ValueError) as exc:  # JSONDecodeError is a ValueError
         reason = "the voice pack file can't be read" if isinstance(exc, OSError) else str(exc)
         if isinstance(exc, json.JSONDecodeError):
             reason = "the voice pack is not valid JSON"

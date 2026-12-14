@@ -63,7 +63,7 @@ def test_validate_drops_unusable_entries():
 
 
 def test_validate_rejects_empty_and_non_objects():
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         voice_pack.validate([])
     with pytest.raises(ValueError):
         voice_pack.validate({"villain": {"blank": ""}})
@@ -72,3 +72,9 @@ def test_validate_rejects_empty_and_non_objects():
 def test_pool_is_capped():
     pack = voice_pack.validate({"villain": {"pool": [f"line {i}" for i in range(80)]}})
     assert len(pack["villain"]["pool"]) == voice_pack.MAX_POOL
+
+
+def test_non_object_pack_is_ignored(pack_admin):
+    client = pack_admin(["not", "an", "object"])
+    assert client.get("/api/admin/voice-pack").json() == {"pack": None,
+                                                          "error": "a voice pack is a JSON object of themes"}
