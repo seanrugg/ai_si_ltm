@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAdmin } from "../App.jsx";
 import { api } from "../api/client.js";
 import { THEMES, getTheme, setTheme } from "../lib/theme.js";
-import { useVoice } from "../lib/voice.js";
+import { applyVoicePack, useVoice } from "../lib/voice.js";
 import {
   GROUPS, OVERVIEW, dismissChecklist, getDirectivesSeen, groupBadge, groupOf, groupOpen, isChecklistDismissed,
   itemBadge, loadGroupChoices, saveGroupChoices, setDirectivesSeen, setupDone,
@@ -187,6 +187,14 @@ export default function Shell({ children }) {
   const status = useNavStatus(location.pathname);
   const voice = useVoice();
   const tagline = voice.say("tagline", null);
+  // This deployment's extra themed lines, if it has any (#511). Never blocks the page.
+  useEffect(() => {
+    let live = true;
+    api("/admin/voice-pack", { activity: false })
+      .then((r) => { if (live) applyVoicePack(r?.pack ?? null); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   return (
     <div className="min-h-screen md:grid md:grid-cols-[13rem_1fr]">

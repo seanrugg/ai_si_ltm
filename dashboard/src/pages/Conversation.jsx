@@ -179,7 +179,7 @@ export default function Conversation() {
 
   return (
     <>
-      <PageHeader title="Conversation">
+      <PageHeader title="Conversation" voice="conversation">
         <div role="radiogroup" aria-label="Conversation view" className="flex items-center gap-3">
           <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
             <input

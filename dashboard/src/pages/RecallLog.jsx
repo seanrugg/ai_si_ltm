@@ -79,7 +79,7 @@ export default function RecallLog() {
 
   return (
     <>
-      <PageHeader title="Audit log">
+      <PageHeader title="Audit log" voice="audit">
         <button className="btn" onClick={() => load(0)} disabled={loading}>
           {loading ? "Loading…" : "Reload"}
         </button>

@@ -192,7 +192,7 @@ export default function Activity() {
   // Overview (#380): what needs the admin first, then the activity summary.
   const top = (
     <>
-      <PageHeader title="Overview" />
+      <PageHeader title="Overview" voice="overview" />
       <NeedsAttention />
       <h2 className="mb-2 text-base font-bold">Activity</h2>
     </>

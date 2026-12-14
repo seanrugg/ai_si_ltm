@@ -67,11 +67,25 @@ export function Loading({ what = "Loading" }) {
   );
 }
 
+/**
+ * A theme's line for `k` (#511), aria-hidden: decoration beside plain text, so
+ * screen readers hear the same page in every theme. Nothing in a theme without
+ * a voice. `as` picks the element ("span" or "p").
+ */
+export function Flavor({ k, as: Tag = "span", className = "" }) {
+  const voice = useVoice();
+  const [seed] = useState(Math.random);
+  const line = voice.pick(k, seed);
+  if (!line) return null;
+  return <Tag aria-hidden="true" data-voice={k} className={`voice-line ${className}`}>{line}</Tag>;
+}
+
 export function ErrorNote({ error, onRetry }) {
   if (!error) return null;
   return (
     <div className="my-4 rounded-md border border-bad/50 bg-bad/10 p-3 text-sm" role="alert">
       <p>{error.message}</p>
+      <Flavor k="error" as="p" className="mt-1 text-xs" />
       {onRetry && (
         <button className="btn mt-2" onClick={onRetry}>
           Try again
@@ -96,12 +110,14 @@ export function EmptyState({ title, children }) {
 
 // `help` (issue #377) renders inline right after the title, inside the <h1>,
 // so a HelpTip sits beside what it explains. Page actions stay on the right
-// as `children`.
-export function PageHeader({ title, help, children }) {
+// as `children`. `voice` (#511) names the page's themed subtitle ("page.<voice>"),
+// shown under the title only in a theme that has one.
+export function PageHeader({ title, help, voice, children }) {
   return (
     <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <h1 className="text-xl font-bold">{title}{help && <> {help}</>}</h1>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      {voice && <Flavor k={`page.${voice}`} as="p" className="-mt-2 basis-full text-sm" />}
     </header>
   );
 }

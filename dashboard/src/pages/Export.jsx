@@ -92,7 +92,7 @@ export default function Export() {
 
   return (
     <>
-      <PageHeader title="Export" />
+      <PageHeader title="Export" voice="export" />
       <p className="mb-2 max-w-prose text-sm text-paper-muted">
         Download records as a file, from the log of record. JSONL is a complete copy that anyone can re-verify
         with the members&apos; public keys; CSV opens in a spreadsheet.

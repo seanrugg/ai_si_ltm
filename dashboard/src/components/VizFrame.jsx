@@ -46,6 +46,7 @@ import { CATEGORIES, CAT_SELF, category as categoryByKey } from "../lib/visual.j
 import { getCalmStart, prefersReducedMotion } from "../lib/light.js";
 import { MINUTE, SPEEDS, createReplayClock, useReplay, useReplayDriver } from "../lib/replay.js";
 import { sound as sharedSound, useSound } from "../lib/sound.js";
+import { useVoice } from "../lib/voice.js";
 import { CategoryLine } from "./visual.jsx";
 
 export const NARRATION_INTERVAL_MS = 2000;
@@ -232,6 +233,7 @@ export default function VizFrame({
 
   const [reducedMotion] = useState(() => prefersReducedMotion());
   const [calm, setCalm] = useState(() => defaultCalm ?? (reducedMotion || getCalmStart()));
+  const voice = useVoice(); // the Sound toggle's themed tooltip (#511)
   const soundOn = useSound(soundEngine).on; // off by default; remembered per browser
   const soundHeld = calm ? "Sound is off in Calm view"
     : reducedMotion ? "Sound is off because your system asks for reduced motion" : null;
@@ -294,7 +296,7 @@ export default function VizFrame({
           ))}
         </div>
         <Toggle pressed={sound} onClick={() => chooseSound(!soundOn)} disabled={Boolean(soundHeld)}
-                title={soundHeld ?? undefined}>
+                title={soundHeld ?? voice.say("soundTip", undefined)}>
           Sound
         </Toggle>
         <div className="viz-group" role="group" aria-label="Show">

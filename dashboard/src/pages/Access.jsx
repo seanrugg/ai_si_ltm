@@ -401,7 +401,7 @@ export default function Access() {
 
   return (
     <>
-      <PageHeader title="MCP access" />
+      <PageHeader title="MCP access" voice="access" />
 
       {/* ---- MCP mode and open scope ---- */}
       <section className="mb-8 rounded-md border border-ink-line bg-ink p-4" aria-labelledby="access-mode-h">

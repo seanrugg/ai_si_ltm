@@ -260,7 +260,7 @@ export default function Swarms() {
   );
   return (
     <>
-      <PageHeader title="Swarms" />
+      <PageHeader title="Swarms" voice="swarms" />
       {swarms.length === 0 && (
         <EmptyState title="No swarms yet">
           Create a swarm to start. Your browser generates its root key and shows it once; keep it offline. A

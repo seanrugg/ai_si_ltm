@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import React from "react";
-import { VOICES, pick, say } from "./voice.js";
+import { VOICES, applyVoicePack, lines, pick, say } from "./voice.js";
 import { THEMES, setTheme } from "./theme.js";
-import { EmptyState, Loading } from "../components/ui.jsx";
+import { EmptyState, ErrorNote, Flavor, Loading, PageHeader } from "../components/ui.jsx";
 
 afterEach(() => {
   cleanup();
+  applyVoicePack(null);
   setTheme("classic");
   try { window.localStorage.clear(); } catch { /* ignore */ }
 });
@@ -60,5 +61,72 @@ describe("themed Loading and EmptyState (#509)", () => {
     expect(document.querySelector(".voice-line")).toBeNull();
     act(() => { setTheme("villain"); });
     expect(VOICES.villain.empty).toContain(document.querySelector(".voice-line").textContent);
+  });
+});
+
+describe("voice pack (#511)", () => {
+  it("without a pack, the built-in lines are used", () => {
+    expect(lines("villain", "tombstone")).toEqual([VOICES.villain.tombstone]);
+    expect(lines("classic", "tombstone")).toEqual([]);
+  });
+  it("a pack string replaces a line; a pack list adds to a pool", () => {
+    applyVoicePack({ villain: { "page.health": "Deployment line", loading: ["Extra one"] } });
+    expect(say("villain", "page.health", "x")).toBe("Deployment line");
+    expect(pick("villain", "page.health", 0.7)).toBe("Deployment line");
+    expect(lines("villain", "loading")).toEqual(["Extra one", ...VOICES.villain.loading]);
+  });
+  it("a pack can give a theme without a voice some lines, and plain themes stay plain", () => {
+    applyVoicePack({ holo: { tombstone: "Holo line" } });
+    expect(pick("holo", "tombstone", 0)).toBe("Holo line");
+    expect(pick("classic", "tombstone", 0)).toBeNull();
+  });
+  it("ignores junk in a pack and can be cleared", () => {
+    applyVoicePack({ villain: { error: ["", 3, "  Real  "], blank: "  " }, bad: "nope" });
+    expect(lines("villain", "error")[0]).toBe("Real");
+    expect(lines("villain", "blank")).toEqual([]);
+    applyVoicePack(null);
+    expect(lines("villain", "error")).toEqual(VOICES.villain.error);
+  });
+  it("re-renders themed text when a pack arrives", () => {
+    setTheme("villain");
+    render(React.createElement(Flavor, { k: "tombstone" }));
+    expect(document.querySelector("[data-voice='tombstone']").textContent).toBe(VOICES.villain.tombstone);
+    act(() => { applyVoicePack({ villain: { tombstone: "From the pack" } }); });
+    expect(document.querySelector("[data-voice='tombstone']").textContent).toBe("From the pack");
+  });
+});
+
+describe("persistent Villain lines (#511)", () => {
+  const PAGES = ["overview", "members", "health", "volume", "timeline", "integrity", "audit", "export", "datasets",
+    "charter", "conversation", "geography", "directives", "swarms", "access", "retention", "settings", "system",
+    "lessons", "outcomes", "lrs"];
+  it("every page has a subtitle, and every moment has a line", () => {
+    for (const page of PAGES) expect(lines("villain", `page.${page}`).length, page).toBeGreaterThan(0);
+    for (const k of ["healthAllClear", "chainsOk", "chainsBroken", "tombstone", "error", "pingAnswered",
+      "rateLimited", "soundTip"]) expect(lines("villain", k).length, k).toBeGreaterThan(0);
+  });
+  it("lines stay short", () => {
+    for (const v of Object.values(VOICES.villain)) {
+      for (const line of [].concat(v)) expect(line.length).toBeLessThanOrEqual(80);
+    }
+  });
+  it("PageHeader keeps the plain title and adds an aria-hidden subtitle only in Villain", () => {
+    render(React.createElement(PageHeader, { title: "Health", voice: "health" }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Health");
+    expect(document.querySelector(".voice-line")).toBeNull();
+    act(() => { setTheme("villain"); });
+    const sub = document.querySelector("[data-voice='page.health']");
+    expect(sub.getAttribute("aria-hidden")).toBe("true");
+    expect(sub.textContent).toBe(VOICES.villain["page.health"]);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Health");
+  });
+  it("ErrorNote keeps the error message plain and hides its flourish from screen readers", () => {
+    setTheme("villain");
+    render(React.createElement(ErrorNote, { error: new Error("Server said no") }));
+    const alert = screen.getByRole("alert");
+    expect(alert.querySelector("p").textContent).toBe("Server said no");
+    const flourish = alert.querySelector("[data-voice='error']");
+    expect(flourish.getAttribute("aria-hidden")).toBe("true");
+    expect(VOICES.villain.error).toContain(flourish.textContent);
   });
 });

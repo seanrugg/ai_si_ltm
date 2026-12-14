@@ -288,7 +288,7 @@ export default function Lrs() {
 
   return (
     <>
-      <PageHeader title="LRS endpoints" />
+      <PageHeader title="LRS endpoints" voice="lrs" />
       <p className="mb-4 text-sm text-paper-muted">
         Optional. FLTMS works without an LRS. Any xAPI-conformant LRS can be added.
       </p>

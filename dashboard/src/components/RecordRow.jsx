@@ -7,7 +7,7 @@ import { RECORD_DELETE, WIPE_VS_DELETE } from "../lib/help.js";
 import { splitRef, tombstoneText } from "../lib/tombstones.js";
 import HelpTip from "./HelpTip.jsx";
 import RecordLink from "./RecordLink.jsx";
-import { ErrorNote, HashStrip, StatusBadge } from "./ui.jsx";
+import { ErrorNote, Flavor, HashStrip, StatusBadge } from "./ui.jsx";
 
 const HEADER_FIELDS = ["v", "agent", "seq", "ts", "type", "summary", "place", "peers", "tags", "refs", "outcome", "sw"];
 
@@ -86,6 +86,7 @@ export function TombstoneNote({ tombstone, announce = false }) {
       {tombstoneText(tombstone)}{" "}
       <span className="text-paper-muted">The chain still verifies: a tombstone keeps its hash.</span>{" "}
       <HashStrip hash={tombstone.hash} />
+      <Flavor k="tombstone" className="ml-2 text-xs" />
     </p>
   );
 }

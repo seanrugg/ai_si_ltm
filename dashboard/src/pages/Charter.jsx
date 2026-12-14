@@ -420,7 +420,7 @@ export default function Charter() {
   const cur = data?.current;
   return (
     <>
-      <PageHeader title="Fleet charter"
+      <PageHeader title="Fleet charter" voice="charter"
                   help={<HelpTip id="charter-about" label="About the charter">{CHARTER}</HelpTip>} />
       {cur ? (
         <section className="mb-6 rounded-md border border-ink-line p-4" aria-labelledby="charter-current-h">

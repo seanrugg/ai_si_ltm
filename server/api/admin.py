@@ -604,6 +604,14 @@ async def fleet_health(request: Request, admin: AdminAuth = ADMIN) -> dict:
         return await fleet_health_service.fleet(session)
 
 
+# Dashboard voice pack (#511): extra themed lines this deployment provides.
+@router.get("/admin/voice-pack")
+async def voice_pack(request: Request, admin: AdminAuth = ADMIN) -> dict:
+    from server.services import voice_pack as voice_pack_service
+
+    return voice_pack_service.load(request.app.state.config.voice_pack_path)
+
+
 # Admin ping (#356): ask a member for a heartbeat.
 @router.post("/admin/members/{name}/ping")
 async def ping_member(name: str, request: Request, admin: AdminAuth = ADMIN) -> dict:

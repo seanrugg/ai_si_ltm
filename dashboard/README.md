@@ -59,3 +59,17 @@ identical everywhere costs space on every card and gets skimmed past anyway.
   shown once for the whole list or page, not once per item.
 - Warnings that change what an admin is about to do (revoke, wipe, delete) stay
   in the confirm panel where they apply; they are not moved into a tooltip.
+
+## Theme voices and voice packs
+
+A theme can give the dashboard a voice (`src/lib/voice.js`): a subtitle under
+each page title (`<PageHeader voice="health">`) and short lines at certain
+moments (`<Flavor k="tombstone" />`). Villain has one. Voice lines are always
+`aria-hidden` and sit beside plain text; labels, actions, errors and colors
+never change between themes. Lines in this repo are original: no lyrics.
+
+A deployment can add its own lines without changing code. Point
+`LTMS_VOICE_PACK` at a JSON file (Docker Compose: `.env` next to `compose.yaml`;
+systemd: `/etc/ltms/ltms.env`) shaped like `examples/voice-pack.example.json`.
+A string replaces a built-in line; a list adds to a pool. The file is read on
+each dashboard load, and a missing or broken file is ignored.

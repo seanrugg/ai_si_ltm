@@ -375,7 +375,14 @@ def test_open_budget_is_shared_by_tokenless_callers_not_tokens(db_url):
     assert admin.get("/api/admin/mcp").json()["open_budget"] == 5
 
 
-def test_per_caller_429_says_when_to_retry(db_url):
+def test_per_caller_429_says_when_to_retry(db_url, monkeypatch):
+    # The per-caller bucket refills one call per second. Freeze the limiter's
+    # clock so a slow runner (PostgreSQL in CI) can't refill a token while the
+    # loop below spends the bucket; only the rate limiter's clock is frozen.
+    from types import SimpleNamespace
+
+    from server.security import ratelimit
+    monkeypatch.setattr(ratelimit, "time", SimpleNamespace(monotonic=lambda: 1_000.0))
     http, _admin, _app = _make_app(db_url, mcp_read_mode="open", mcp_open_scope={"types": ["event"]},
                                    mcp_open_budget=0)
     _initialize(http)
