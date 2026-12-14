@@ -4,6 +4,7 @@
 //   when the server restarts). Refused records stay in the member's outbox and
 //   are sent again later; nothing is lost.
 import { relativeTime } from "../lib/format.js";
+import { Flavor } from "./ui.jsx";
 
 // A refusal older than this is history, not a current problem.
 export const REFUSED_RECENT_MS = 10 * 60 * 1000;
@@ -34,6 +35,7 @@ export default function RateLimitBadge({ rate, refusedAt, now = Date.now() }) {
           Rate limited<span className="sr-only">: {refusedNote(refusedAt, now)}</span>
         </span>
       )}
+      {recent && <Flavor k="rateLimited" className="text-xs" />}
     </>
   );
 }

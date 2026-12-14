@@ -37,7 +37,7 @@ export default function Outcomes() {
 
   return (
     <>
-      <PageHeader title="Outcomes">
+      <PageHeader title="Outcomes" voice="outcomes">
         <button className="btn" onClick={reload} disabled={loading}>Refresh</button>
       </PageHeader>
       <p className="mb-4 max-w-prose text-sm text-paper-muted">

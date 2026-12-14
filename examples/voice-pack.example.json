@@ -1,0 +1,8 @@
+{
+  "villain": {
+    "page.health": "Your own subtitle for the Health page.",
+    "tombstone": "Your own line beside a deleted record.",
+    "loading": ["More loading lines, added to the built-in ones.", "One more."],
+    "empty": ["More empty-state lines."]
+  }
+}

@@ -656,7 +656,7 @@ export default function Members() {
 
   return (
     <>
-      <PageHeader title="Members" />
+      <PageHeader title="Members" voice="members" />
       {loading && !data && <Loading />}
       <ErrorNote error={error} onRetry={reload} />
       {data && (

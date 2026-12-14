@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client.js";
 import { useApi } from "../api/useApi.js";
-import { EmptyState, ErrorNote, Loading, PageHeader, StatusBadge } from "../components/ui.jsx";
+import { EmptyState, ErrorNote, Flavor, Loading, PageHeader, StatusBadge } from "../components/ui.jsx";
 import { localTime, plural, relativeTime } from "../lib/format.js";
 import RecordLink from "../components/RecordLink.jsx";
 
@@ -82,7 +82,7 @@ export default function Integrity() {
 
   return (
     <>
-      <PageHeader title="Integrity">
+      <PageHeader title="Integrity" voice="integrity">
         <button className="btn" onClick={reload} disabled={loading}>
           {loading ? "Checking…" : "Check again"}
         </button>
@@ -111,6 +111,7 @@ export default function Integrity() {
             {broken.length
               ? `${broken.length} of ${reports.length} chains need attention.`
               : `All ${reports.length} chains verify.`}
+            <Flavor k={broken.length ? "chainsBroken" : "chainsOk"} className="ml-2 text-sm" />
             {partial.length > 0 && (
               <span className="ml-2 text-sm text-paper-muted">
                 {plural(partial.length, "chain")} still being caught up; check again to continue.

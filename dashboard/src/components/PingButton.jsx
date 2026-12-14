@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client.js";
 import HelpTip from "./HelpTip.jsx";
+import { Flavor } from "./ui.jsx";
 import { PING_ABOUT } from "../lib/help.js";
 import { offReason, pingHelp, pingState } from "../lib/ping.js";
 
@@ -67,6 +68,7 @@ export default function PingButton({ name, initial }) {
       </HelpTip>
       {off && <span id={offId} className="text-paper-muted">{off}</span>}
       {!off && st.state !== "none" && <span role="status" className="text-paper-muted">{st.text}</span>}
+      {!off && st.state === "answered" && <Flavor k="pingAnswered" className="text-xs" />}
       {error && <span role="alert" className="text-warn">{error.message}</span>}
     </span>
   );

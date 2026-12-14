@@ -202,7 +202,7 @@ export default function Directives() {
   const rows = data?.directives || [];
   return (
     <>
-      <PageHeader title="Directives" />
+      <PageHeader title="Directives" voice="directives" />
       <PendingPanel rows={rows} onChanged={reload} />
       <IssueForm swarms={swarms.data} onIssued={reload} />
       {loading && !data ? <Loading what="Loading directives" /> : error ? <ErrorNote error={error} onRetry={reload} /> :

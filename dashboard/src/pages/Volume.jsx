@@ -68,7 +68,7 @@ export default function Volume() {
   if (rows.length === 0) {
     return (
       <>
-        <PageHeader title="Volume" />
+        <PageHeader title="Volume" voice="volume" />
         {swarmChip}
         <EmptyState title="No volume yet">
           Records appear here once approved members send them.
@@ -83,7 +83,7 @@ export default function Volume() {
 
   return (
     <>
-      <PageHeader title="Volume">
+      <PageHeader title="Volume" voice="volume">
         <p className="mb-4 max-w-prose text-sm text-paper-muted">
           How much each member sends, per day and per type.{" "}
           <span className="font-bold">{totalRecords.toLocaleString()} records, {totalMB.toFixed(2)} MB</span>{" "}

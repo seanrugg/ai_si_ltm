@@ -550,7 +550,7 @@ export default function Datasets() {
 
   return (
     <>
-      <PageHeader title="Datasets">
+      <PageHeader title="Datasets" voice="datasets">
         <div role="group" aria-label="Filter datasets" className="flex gap-1">
           {FILTERS.map((f) => (
             <button key={f} type="button" className={`btn ${filter === f ? "btn-primary" : ""}`}

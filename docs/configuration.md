@@ -82,5 +82,6 @@ setting is true.
 | `LTMS_CHARTER_GRACE_DAYS` | `14` |  | Fleet charter (#255): days existing members have to read a new version before their writes pause. |
 | `LTMS_GEOIP_DB` | (empty) |  | Optional offline city database for network location estimates (#191). Normally an admin turns estimates on in Settings, and LTMS keeps the file under <data_dir>/geoip/ (#388). When this is set it wins and the dashboard's controls are off. |
 | `LTMS_GEOIP_REFRESH_DAYS` | `30` |  | In download mode, fetch a new DB-IP City Lite file this often (days); 0 = never (#388). |
+| `LTMS_VOICE_PACK` | (empty) |  | Optional dashboard voice pack (#511): a JSON file of extra themed lines, {"<theme>": {"<key>": "line" \| ["line", ...]}}, that this deployment adds to a dashboard theme's voice. Unset: the themes use only their built-in lines. |
 | `LTMS_PENDING_ENROLLMENT_TTL_DAYS` | `14` |  | Pending enrollment requests older than this many days are expired by the hourly scheduler job. |
 | `LTMS_DEPLOYMENT` | (empty) |  | How this server is deployed (#390): "docker" (the image sets it) or "service" (systemd). Empty means detect it. Settings -> System status shows it, so admins know which file holds the settings. |

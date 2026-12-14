@@ -6,11 +6,12 @@ import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useApi } from "../api/useApi.js";
 import PingButton from "../components/PingButton.jsx";
-import { EmptyState, ErrorNote, Loading, PageHeader } from "../components/ui.jsx";
+import { EmptyState, ErrorNote, Flavor, Loading, PageHeader } from "../components/ui.jsx";
 import HelpTip from "../components/HelpTip.jsx";
 import { localTime, relativeTime } from "../lib/format.js";
 import {
-  FILTERS, FREE, SORTS, STATUS_TEXT, filterRows, groupRows, healthSummary, intervalText, sortRows, statusClass,
+  FILTERS, FREE, SORTS, STATUS_TEXT, filterRows, groupRows, hasHealthWarning, healthSummary, intervalText, sortRows,
+  statusClass,
 } from "../lib/fleetHealth.js";
 import { FLEET_HEALTH_ABOUT } from "../lib/help.js";
 
@@ -66,10 +67,12 @@ export default function Health() {
   const swarms = useMemo(() => [...new Set(rows.map((r) => r.swarm).filter(Boolean))].sort(), [rows]);
   const groups = useMemo(() => groupRows(sortRows(filterRows(rows, filter, swarm), sort)), [rows, filter, swarm, sort]);
   const shown = groups.reduce((n, g) => n + g.rows.length, 0);
+  // Every member heard on time and no health warnings: a themed all-clear (#511).
+  const allClear = rows.length > 0 && rows.every((r) => r.status !== "late" && r.status !== "silent" && !hasHealthWarning(r.health));
 
   return (
     <>
-      <PageHeader title="Health" help={<HelpTip id="fleet-health-about" label="About this page">{FLEET_HEALTH_ABOUT}</HelpTip>}>
+      <PageHeader title="Health" voice="health" help={<HelpTip id="fleet-health-about" label="About this page">{FLEET_HEALTH_ABOUT}</HelpTip>}>
         <button type="button" className="btn" onClick={reload}>Refresh</button>
       </PageHeader>
       <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
@@ -100,6 +103,7 @@ export default function Health() {
       <ErrorNote error={error} onRetry={reload} />
       {loading && !data && <Loading what="Loading fleet health" />}
       {data && rows.length === 0 && <EmptyState title="No active members">Approved members appear here.</EmptyState>}
+      {data && allClear && <Flavor k="healthAllClear" as="p" className="mb-3 text-sm" />}
       {data && rows.length > 0 && shown === 0 && <p className="text-sm text-paper-muted">No members match these filters.</p>}
       {groups.map((g) => (
         <section key={g.swarm ?? FREE} className="card mb-4 overflow-x-auto">

@@ -326,7 +326,7 @@ export default function Settings() {
   const geoip = useApi("/admin/geoip");
   return (
     <>
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" voice="settings" />
       <p className="mb-6 max-w-prose text-sm text-paper-muted">
         The server&apos;s current configuration. {settingsWhere(data?.deployment)} Every setting and its default
         is listed in <code className="hash">docs/configuration.md</code>. Passwords are never shown.

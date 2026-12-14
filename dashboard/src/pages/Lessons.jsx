@@ -37,7 +37,7 @@ export default function Lessons() {
 
   return (
     <>
-      <PageHeader title="Lessons and policies">
+      <PageHeader title="Lessons and policies" voice="lessons">
         <button className="btn" onClick={reload} disabled={loading}>Refresh</button>
       </PageHeader>
       <p className="mb-6 max-w-prose text-sm text-paper-muted">

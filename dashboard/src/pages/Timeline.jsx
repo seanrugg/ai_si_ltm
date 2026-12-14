@@ -181,7 +181,7 @@ export default function Timeline() {
 
   return (
     <>
-      <PageHeader title="Timeline">
+      <PageHeader title="Timeline" voice="timeline">
         <label className="flex items-center gap-2 text-sm text-paper-muted">
           <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="accent-led" />
           Refresh every 15 s

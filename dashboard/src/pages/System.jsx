@@ -68,7 +68,7 @@ export default function System() {
 
   return (
     <>
-      <PageHeader title="System status" help={<HelpTip id="system-about" label="About this page">{SYSTEM_ABOUT}</HelpTip>}>
+      <PageHeader title="System status" voice="system" help={<HelpTip id="system-about" label="About this page">{SYSTEM_ABOUT}</HelpTip>}>
         <button type="button" className="btn" onClick={reload}>Refresh</button>
         {data && <button type="button" className="btn" onClick={copy}>Copy diagnostics</button>}
         {copied && <span role="status" className="text-sm text-paper-muted">{copied}</span>}

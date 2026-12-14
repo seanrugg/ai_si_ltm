@@ -235,6 +235,12 @@ class ServerConfig(BaseSettings):
     # 0 = never (#388). Env: LTMS_GEOIP_REFRESH_DAYS.
     geoip_refresh_days: int = 30
 
+    # Optional dashboard voice pack (#511): a JSON file of extra themed lines,
+    # {"<theme>": {"<key>": "line" | ["line", ...]}}, that this deployment adds
+    # to a dashboard theme's voice. Unset: the themes use only their built-in
+    # lines. Env: LTMS_VOICE_PACK.
+    voice_pack_path: str | None = Field(default=None, validation_alias=AliasChoices("voice_pack_path", "LTMS_VOICE_PACK"))
+
     # Pending enrollment requests older than this many days are expired by the
     # hourly scheduler job. Env: LTMS_PENDING_ENROLLMENT_TTL_DAYS.
     pending_enrollment_ttl_days: int = 14

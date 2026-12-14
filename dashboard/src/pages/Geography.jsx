@@ -147,7 +147,7 @@ export default function Geography() {
 
   return (
     <>
-      <PageHeader title="Geography">
+      <PageHeader title="Geography" voice="geography">
         <p className="mb-4 max-w-prose text-sm text-paper-muted">
           Where the whole fleet is: every swarm and free agent, and every stream of records to FLTMS.
           Zoom into a swarm to see its star system and hub relays. The Table view lists every site.
