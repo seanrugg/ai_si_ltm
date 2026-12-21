@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bucketAt, peakIndex, traceArea, tracePath, tracePoints } from "./trace.js";
+import { bucketAt, peakIndex, slotMeaning, slotTypes, traceArea, tracePath, tracePoints } from "./trace.js";
 
 const numbers = (d) => [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
 
@@ -40,5 +40,24 @@ describe("signal trace geometry", () => {
     expect(bucketAt(0.5, 24)).toBe(12);
     expect(bucketAt(1, 24)).toBe(23);
     expect(bucketAt(-0.2, 24)).toBe(0);
+  });
+});
+
+describe("one slot", () => {
+  const group = {
+    series_by_type: { perception: [9, 2], event: [4, 0], lesson: [0, 1] }, telemetry_series: [7, 2],
+  };
+  it("lists its types, most first, with telemetry taken out of perceptions when hidden", () => {
+    expect(slotTypes(group, 0)).toEqual([{ type: "perception", count: 9 }, { type: "event", count: 4 }]);
+    expect(slotTypes(group, 0, false)).toEqual([{ type: "event", count: 4 }, { type: "perception", count: 2 }]);
+    expect(slotTypes(group, 1, false)).toEqual([{ type: "lesson", count: 1 }]);
+  });
+  it("compares it with the window's average", () => {
+    const series = [0, 2, 4, 6, 18];
+    expect(slotMeaning(series, 0)).toBe("Nothing arrived in this slot.");
+    expect(slotMeaning(series, 1)).toMatch(/^Quieter than usual: the average is 6 per slot/);
+    expect(slotMeaning(series, 3)).toMatch(/^About usual/);
+    expect(slotMeaning(series, 4)).toBe("The peak of this window: 3× the average of 6 per slot.");
+    expect(slotMeaning([5, 5], 0)).toMatch(/^About usual/);
   });
 });

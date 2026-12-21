@@ -37,6 +37,10 @@ export const SWARM_REMOVE_MEMBERS =
 export const SWARM_REMOVE_RECORDS =
   "Purge deletes only records that came through this swarm, leaving tombstones. Members' other records stay.";
 
+// Activity trend
+export const TREND =
+  "Each light is one time slot (1/24 of the window) that holds records; higher means more. Select one to see what those records were and who sent them.";
+
 // Datasets (#242)
 export const DATASET_APPROVE = "Approved data is readable by every member of the fleet. Check its contents and licence first.";
 export const DATASET_SCOPE = "Every dataset is shared with the whole fleet.";

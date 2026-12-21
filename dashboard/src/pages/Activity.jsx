@@ -11,6 +11,7 @@ import OrbitalView from "../components/OrbitalView.jsx";
 import PhaseView from "../components/PhaseView.jsx";
 import MeshView from "../components/MeshView.jsx";
 import SignalTrace from "../components/SignalTrace.jsx";
+import SlotDetail from "../components/SlotDetail.jsx";
 import { Sparkline, StackedBar, TypeLegend } from "../components/charts.jsx";
 import { isSurge, trend, typeColor, TYPE_ORDER } from "../lib/activity.js";
 import { localTime, plural } from "../lib/format.js";
@@ -305,11 +306,13 @@ export default function Activity() {
               </div>
               <div className="mt-2 px-3">
                 <SignalTrace
+                  key={hours}
                   series={g.series}
                   name={key}
                   label={`${key}: records per bucket`}
                   since={data?.since}
                   bucketSeconds={data?.bucket_seconds}
+                  renderSlot={(slot) => <SlotDetail group={g} slot={slot} includeTelemetry={includeTelemetry} />}
                 />
               </div>
               <div className="mt-3">

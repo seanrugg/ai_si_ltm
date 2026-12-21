@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import SignalTrace from "./SignalTrace.jsx";
 import { Sparkline } from "./charts.jsx";
 
@@ -39,5 +39,26 @@ describe("SignalTrace", () => {
   it("keeps the small sparkline's accessible name", () => {
     render(createElement(Sparkline, { series: [1, 2], label: "beta: records per bucket" }));
     expect(screen.getByRole("img", { name: "beta: records per bucket" })).toBeTruthy();
+  });
+
+  it("opens a slot by click or Enter, steps to the next, and closes on Escape", () => {
+    const renderSlot = vi.fn((slot) => `slot ${slot.index}`);
+    const { container } = render(createElement(SignalTrace, { ...props, renderSlot }));
+    const stage = container.querySelector(".trace-stage");
+    stage.getBoundingClientRect = () => ({ left: 0, width: 400 });
+    fireEvent.click(stage, { clientX: 250 });
+    expect(screen.getByText("slot 2")).toBeTruthy();
+    expect(renderSlot).toHaveBeenLastCalledWith({
+      index: 2, from: "2026-11-28T02:00:00.000Z", to: "2026-11-28T03:00:00.000Z",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.getByText("slot 3")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Later" }).disabled).toBe(true);
+    const slider = screen.getByRole("slider");
+    fireEvent.keyDown(slider, { key: "Escape" });
+    expect(screen.queryByText("slot 3")).toBeNull();
+    fireEvent.change(slider, { target: { value: "1" } });
+    fireEvent.keyDown(slider, { key: "Enter" });
+    expect(screen.getByText("slot 1")).toBeTruthy();
   });
 });
