@@ -10,6 +10,7 @@ import CategoryDetail from "../components/CategoryDetail.jsx";
 import OrbitalView from "../components/OrbitalView.jsx";
 import PhaseView from "../components/PhaseView.jsx";
 import MeshView from "../components/MeshView.jsx";
+import SignalTrace from "../components/SignalTrace.jsx";
 import { Sparkline, StackedBar, TypeLegend } from "../components/charts.jsx";
 import { isSurge, trend, typeColor, TYPE_ORDER } from "../lib/activity.js";
 import { localTime, plural } from "../lib/format.js";
@@ -302,9 +303,14 @@ export default function Activity() {
                   </span>
                 )}
               </div>
-              <div className="mt-2 flex items-center gap-3 px-3 text-paper-muted">
-                <span className="text-xs">Trend</span>
-                <Sparkline series={g.series} label={`${key}: records per bucket`} />
+              <div className="mt-2 px-3">
+                <SignalTrace
+                  series={g.series}
+                  name={key}
+                  label={`${key}: records per bucket`}
+                  since={data?.since}
+                  bucketSeconds={data?.bucket_seconds}
+                />
               </div>
               <div className="mt-3">
                 {view === "orbital" ? (
@@ -514,7 +520,7 @@ function SwarmDetail({ group, hours, since, bucketSeconds, includeTelemetry }) {
                       {plural(m.total, "record")} · {t.label}
                     </p>
                   </div>
-                  <div className="flex-1">
+                  <div className="flex-1 text-led">
                     <Sparkline series={m.series} label={`${m.key}: records per bucket`} />
                   </div>
                   <div className="flex-1">

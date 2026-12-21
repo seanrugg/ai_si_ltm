@@ -1,30 +1,19 @@
 // Plain SVG chart components for the activity view (issue #74).
 // Zero runtime dependencies: inline SVG only.
 import { stack, typeColor, TYPE_GROUPS } from "../lib/activity.js";
+import { TraceLight } from "./SignalTrace.jsx";
 
 const BAR_HEIGHT = 28;
 
 // Touch target: the bar is the visible part of a >= 44 px tall hit area.
 const TOUCH_HEIGHT = 44;
 
+// A small signal trace for a row or a tile: the light only, no axis or readout.
 export function Sparkline({ series, label }) {
-  const width = 120;
-  const height = BAR_HEIGHT;
-  const max = Math.max(0, ...series);
-  const flat = max === 0 || series.length === 0;
-  const points = series
-    .map((v, i) => {
-      const x = (i / Math.max(series.length - 1, 1)) * width;
-      const y = flat ? height / 2 : height - (v / max) * height;
-      return `${x},${y}`;
-    })
-    .join(" ");
-  // Ensure at least two points so an empty or all-zero series draws a flat line.
-  const line = points || `0,${height / 2} ${width},${height / 2}`;
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="block">
-      <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2" />
-    </svg>
+    <div className="trace-spark">
+      <TraceLight series={series} label={label} />
+    </div>
   );
 }
 
