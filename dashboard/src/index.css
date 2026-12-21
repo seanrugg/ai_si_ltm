@@ -167,6 +167,40 @@
   .viz-touch { @apply flex flex-wrap gap-1 px-3 py-2; }
   .viz-legend { @apply flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-line px-3 py-2 text-xs text-paper-muted; }
 
+  /* Signal trace (components/SignalTrace.jsx): the activity trend as light, in
+     currentColor. Strokes don't scale with the box; brightness uses the ladder. */
+  .trace-stage { position: relative; height: 112px; overflow: hidden; touch-action: pan-y; cursor: crosshair;
+                 background-color: var(--void); border-radius: var(--radius-lg); @apply border border-ink-line;
+                 background-image:
+                   linear-gradient(rgb(var(--c-ink-line) / 0.45) 1px, transparent 1px),
+                   linear-gradient(90deg, rgb(var(--c-ink-line) / 0.45) 1px, transparent 1px);
+                 background-size: 100% 25%, 12.5% 100%; }
+  .trace-stage:has(:focus-visible) { @apply outline outline-2 outline-offset-2 outline-led; }
+  .trace-keys { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+  .trace-spark { height: 36px; width: 100%; min-width: 200px; }
+  .trace-light { position: relative; width: 100%; height: 100%; animation: trace-reveal 600ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .trace-light svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .trace-light path { vector-effect: non-scaling-stroke; }
+  .trace-line, .trace-glow, .trace-halo { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+  .trace-line { stroke-width: 1.5px; }
+  .trace-glow { stroke-width: 4px; opacity: 0.28; }
+  .trace-halo { stroke-width: 10px; opacity: 0.1; }
+  .trace-asleep { opacity: var(--light-trail); }
+  .trace-node { position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 9999px;
+                background: currentColor; box-shadow: 0 0 6px currentColor; opacity: var(--light-lit); }
+  .trace-spark .trace-node { width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; box-shadow: 0 0 4px currentColor; }
+  .trace-stage .trace-peak, .trace-active { background: #fff; opacity: var(--light-live);
+                box-shadow: 0 0 4px 1px currentColor, 0 0 14px 3px currentColor; }
+  .trace-cursor { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; opacity: var(--light-breathing);
+                  background: linear-gradient(transparent, currentColor); }
+  .trace-now { position: absolute; top: 0; bottom: 0; right: 0; width: 2px; pointer-events: none;
+               background: currentColor; box-shadow: 0 0 10px 1px currentColor; opacity: var(--light-lit); }
+  @keyframes trace-reveal { from { clip-path: inset(-8px 100% -8px 0); } to { clip-path: inset(-8px 0 -8px 0); } }
+  @media (forced-colors: active) {
+    .trace-stage { color: CanvasText; background-image: none; }
+    .trace-node, .trace-now, .trace-cursor { forced-color-adjust: none; background: CanvasText; }
+  }
+
   /* The Holo table, a view's table twin: ink-raised, ink-line hairlines, no zebra, never white. */
   .holo-table-wrap { @apply rounded-lg border border-ink-line bg-ink-raised; overflow-x: auto; }
   .holo-table { @apply w-full text-sm text-paper; border-collapse: collapse; }
