@@ -24,6 +24,10 @@ vi.mock("../api/useApi.js", () => ({
         error: null, loading: false, reload: () => {},
       };
     }
+    if (path === "/admin/timeline") {
+      const records = [{ agent: "vector", seq: 7, ts: "2026-11-28T00:10:00+00:00", type: "event", summary: "docked" }];
+      return { data: { records }, error: null, loading: false, reload: () => {} };
+    }
     if (path === "/admin/activity" && params?.group === "member") {
       return { data: { groups: [] }, error: null, loading: false, reload: () => {} };
     }
@@ -198,5 +202,24 @@ describe("Activity detail panel (#503)", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "Close" }));
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(name);
+  });
+});
+
+describe("Trend slots", () => {
+  it("a slot shows what it means, its types, who sent it and its records", () => {
+    pageData.groups[1].series[0] = 2; // the free agents' card
+    pageData.groups[1].series_by_type = { event: [2, ...zeros().slice(1)] };
+    renderAt("/activity");
+    const slider = screen.getByRole("slider", { name: /^Free agents: read the trend/ });
+    fireEvent.keyDown(slider, { key: "Enter" }); // starts on the peak
+    const slot = screen.getByRole("region", { name: /^Free agents: .*2 records$/ });
+    expect(within(slot).getByText(/^The peak of this window/)).toBeTruthy();
+    expect(within(slot).getByText("docked", { exact: false })).toBeTruthy();
+    expect(within(slot).getByRole("link", { name: "vector:7" })).toBeTruthy();
+    expect(useApi).toHaveBeenCalledWith("/admin/timeline", expect.objectContaining({
+      swarm: "none", from: "2026-11-28T00:00:00.000Z", to: "2026-11-28T01:00:00.000Z",
+    }));
+    const url = within(slot).getByRole("link", { name: /^event/ }).getAttribute("href");
+    expect(url).toContain("until=2026-11-28T01");
   });
 });

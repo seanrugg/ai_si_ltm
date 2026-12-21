@@ -40,6 +40,9 @@ def test_metrics_and_filters_across_two_swarms_and_a_free_agent(mesh, admin, db_
 
     tl = admin.get("/api/admin/timeline", params={"swarm": "echo-base"}).json()["records"]
     assert {r["agent"] for r in tl} == {"z3-r0"}
+    # "none" is the free agents, as in /admin/activity.
+    tl = admin.get("/api/admin/timeline", params={"swarm": "none"}).json()["records"]
+    assert {r["agent"] for r in tl} == {"claude"}
     vol = admin.get("/api/admin/volume", params={"swarm": "away-team"}).json()["rows"]
     assert {r["agent"] for r in vol} == {"rover"}
     assert admin.get("/api/admin/timeline", params={"swarm": "nope"}).json()["error"]["code"] == "no_swarm"

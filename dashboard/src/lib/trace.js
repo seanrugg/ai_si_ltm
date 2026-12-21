@@ -74,3 +74,28 @@ export function traceTime(ms, windowSeconds) {
     : { hour: "numeric", minute: "2-digit" };
   return new Date(ms).toLocaleString(undefined, options);
 }
+
+/** Records per type in bucket `i`, most first: [{type, count}]. `telemetry` false leaves telemetry out. */
+export function slotTypes(group, i, telemetry = true) {
+  return Object.entries(group.series_by_type || {})
+    .map(([type, series]) => {
+      const hidden = !telemetry && type === "perception" ? group.telemetry_series?.[i] || 0 : 0;
+      return { type, count: Math.max(0, (series[i] || 0) - hidden) };
+    })
+    .filter((t) => t.count > 0)
+    .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+}
+
+/** How bucket `i` compares with the rest of its window, in one plain sentence. */
+export function slotMeaning(series, i) {
+  const value = series[i] || 0;
+  const mean = series.reduce((a, b) => a + b, 0) / series.length;
+  if (!value) return "Nothing arrived in this slot.";
+  const average = `${mean < 10 ? Math.round(mean * 10) / 10 : Math.round(mean)} per slot`;
+  const ratio = value / mean;
+  const times = `${Math.round(ratio * 10) / 10}×`;
+  if (Math.max(...series) === value && ratio >= 1.25) return `The peak of this window: ${times} the average of ${average}.`;
+  if (ratio >= 1.25) return `Busier than usual: ${times} the average of ${average}.`;
+  if (ratio <= 0.75) return `Quieter than usual: the average is ${average}.`;
+  return `About usual: the average is ${average}.`;
+}

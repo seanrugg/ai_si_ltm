@@ -11,7 +11,7 @@ import RecordLink from "../components/RecordLink.jsx";
 
 const OUTCOMES = ["success", "partial", "reflex_stop", "stuck", "abandoned", "failed"];
 const PAGE = 50;
-const FILTERS = ["agent", "type", "outcome", "place", "q", "since", "swarm", "involving"];
+const FILTERS = ["agent", "type", "outcome", "place", "q", "since", "until", "swarm", "involving"];
 // Text fields apply after typing stops; selects and the Types picker apply at once.
 const TEXT_APPLY_DELAY_MS = 400;
 // "View in timeline" (#393): `focus=<seq>` with `agent` opens that record. The
@@ -52,9 +52,10 @@ export default function Timeline() {
   // two records inside the date range is inside the range too, so it is a
   // deletion. Type, outcome, place and summary filters do turn it off, since
   // their gaps are filtered-out records, not deletions.
-  // Tombstones have no swarm (#330), so a swarm filter turns them off too.
+  // Tombstones have no swarm (#330), so a swarm filter turns them off too. So does
+  // an end date (`until`): a seq above the page may be newer, not deleted.
   const showTombstones = Boolean(filters.agent) && !filters.type && !filters.outcome && !filters.place && !filters.q
-    && !filters.swarm;
+    && !filters.swarm && !filters.until;
   const [tombstones, setTombstones] = useState([]);
   const lowestSeq = useRef(null);
 
@@ -91,7 +92,7 @@ export default function Timeline() {
       // The admin timeline endpoint takes the window start as the "from" query
       // param; the browser URL keeps it as "since" so drill-down links can share it.
       // `involving` (#477) only means something with a member; the API takes a boolean.
-      const { since, involving, ...rest } = filters;
+      const { since, until, involving, ...rest } = filters;
       const res = await api("/admin/timeline", {
         params: {
           ...rest,
@@ -99,6 +100,7 @@ export default function Timeline() {
           limit: PAGE,
           offset,
           ...(since ? { from: since } : {}),
+          ...(until ? { to: until } : {}),
         },
       });
       const last = res.records.length < PAGE;
@@ -147,7 +149,7 @@ export default function Timeline() {
     const types = [...parseTypes(filters.type)];
     active.push({ key: "type", label: `Type: ${types.length ? types.map((t) => LABELS[t]).join(", ") : "none"}` });
   }
-  if (filters.swarm) active.push({ key: "swarm", label: `Swarm: ${filters.swarm}` });
+  if (filters.swarm) active.push({ key: "swarm", label: filters.swarm === "none" ? "Free agents" : `Swarm: ${filters.swarm}` });
   if (filters.agent) active.push({ key: "agent", label: `Member: ${filters.agent}` });
   if (filters.agent && filters.involving) {
     active.push({ key: "involving", label: `Including records naming ${filters.agent}` });
@@ -156,6 +158,7 @@ export default function Timeline() {
   if (filters.place) active.push({ key: "place", label: `Place: ${filters.place}` });
   if (filters.q) active.push({ key: "q", label: `Summary contains: ${filters.q}` });
   if (filters.since) active.push({ key: "since", label: `Since: ${localTime(filters.since)}` });
+  if (filters.until) active.push({ key: "until", label: `Until: ${localTime(filters.until)}` });
 
   // Tombstones go where their seq falls; the list is newest first.
   const rows = [...records];

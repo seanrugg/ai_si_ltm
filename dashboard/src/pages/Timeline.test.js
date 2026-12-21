@@ -161,3 +161,16 @@ describe("records naming a member (#477)", () => {
     expect(screen.queryByText(/Including records naming/)).toBeNull();
   });
 });
+
+describe("an end date (from a trend slot)", () => {
+  it("is sent as `to`, shown as a chip, and turns tombstones off", async () => {
+    mockApi();
+    renderAt("/?agent=z3-r0&since=2026-11-01T00:00:00Z&until=2026-11-02T00:00:00Z");
+    await screen.findByText("six");
+    const [, opts] = vi.mocked(api).mock.calls.find(([path]) => path === "/admin/timeline");
+    expect(opts.params).toMatchObject({ from: "2026-11-01T00:00:00Z", to: "2026-11-02T00:00:00Z" });
+    expect(opts.params.until).toBeUndefined();
+    expect(screen.getByRole("button", { name: /^Remove filter Until:/ })).toBeTruthy();
+    expect(tombstoneCalls()).toHaveLength(0);
+  });
+});

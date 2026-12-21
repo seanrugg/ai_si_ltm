@@ -441,9 +441,15 @@ def _timeline_type_clause(session, type_param: str | None):
 
 
 async def _in_swarm_clause(session, name: str):
-    """Records whose provenance swarm (the author's swarm when written) is ``name`` (#330)."""
+    """Records whose provenance swarm (the author's swarm when written) is ``name`` (#330).
+
+    ``none`` means free agents, as in /admin/activity: no swarm, or no provenance row.
+    """
     from server.models import RecordProvenance, Swarm
 
+    if name == "none":
+        return ~select(RecordProvenance.record_id).where(
+            RecordProvenance.record_id == Record.id, RecordProvenance.swarm_id.is_not(None)).exists()
     sid = await session.scalar(select(Swarm.id).where(Swarm.name == name, Swarm.status != "removed"))
     if sid is None:
         raise ServiceError(404, "no_swarm", f"no swarm {name!r}")

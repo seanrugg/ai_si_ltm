@@ -169,7 +169,7 @@
 
   /* Signal trace (components/SignalTrace.jsx): the activity trend as light, in
      currentColor. Strokes don't scale with the box; brightness uses the ladder. */
-  .trace-stage { position: relative; height: 112px; overflow: hidden; touch-action: pan-y; cursor: crosshair;
+  .trace-stage { position: relative; height: 112px; overflow: hidden; touch-action: pan-y; cursor: pointer;
                  background-color: var(--void); border-radius: var(--radius-lg); @apply border border-ink-line;
                  background-image:
                    linear-gradient(rgb(var(--c-ink-line) / 0.45) 1px, transparent 1px),
@@ -193,6 +193,7 @@
                 box-shadow: 0 0 4px 1px currentColor, 0 0 14px 3px currentColor; }
   .trace-cursor { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; opacity: var(--light-breathing);
                   background: linear-gradient(transparent, currentColor); }
+  .trace-picked { width: 2px; opacity: var(--light-live); }
   .trace-now { position: absolute; top: 0; bottom: 0; right: 0; width: 2px; pointer-events: none;
                background: currentColor; box-shadow: 0 0 10px 1px currentColor; opacity: var(--light-lit); }
   @keyframes trace-reveal { from { clip-path: inset(-8px 100% -8px 0); } to { clip-path: inset(-8px 0 -8px 0); } }

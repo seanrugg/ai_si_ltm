@@ -6,7 +6,9 @@
 // non-scaling strokes, so the line is the same few pixels thick at any width.
 // Lights are HTML, positioned in percent, so they stay round.
 // Everything is drawn in currentColor: set the color on a parent.
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import HelpTip from "./HelpTip.jsx";
+import { TREND } from "../lib/help.js";
 import { bucketAt, peakIndex, traceArea, tracePath, tracePoints, traceTime } from "../lib/trace.js";
 import { plural } from "../lib/format.js";
 
@@ -46,9 +48,15 @@ export function TraceLight({ series, label, active = -1 }) {
  * The full trace: a stage with a time axis and a readout. Point at it, touch it
  * or focus it and use the arrow keys to read any bucket.
  * `since` (ISO) and `bucketSeconds` come from /admin/activity.
+ *
+ * With `renderSlot`, a click, a tap or Enter opens a bucket in place below the
+ * trace: renderSlot({index, from, to}) is its content (from and to are ISO times).
  */
-export default function SignalTrace({ series, label, name, since, bucketSeconds }) {
+export default function SignalTrace({ series, label, name, since, bucketSeconds, renderSlot }) {
   const [active, setActive] = useState(-1);
+  const [picked, setPicked] = useState(-1);
+  const keys = useRef(null);
+  const panelId = useId();
   const count = series.length;
   const peak = peakIndex(series);
   const start = since ? Date.parse(since) : NaN;
@@ -61,40 +69,71 @@ export default function SignalTrace({ series, label, name, since, bucketSeconds 
   };
   // A wider window can return a different bucket count: ignore a stale index.
   const shown = active >= 0 && active < count ? active : -1;
+  const canOpen = Boolean(renderSlot) && timed && count > 0;
+  const open = canOpen && picked >= 0 && picked < count ? picked : -1;
+  const lit = shown >= 0 ? shown : open;
+  const current = lit >= 0 ? lit : Math.max(peak, 0); // what the keyboard is on
   let readout = "Nothing has arrived in this range.";
-  if (shown >= 0) readout = describe(shown);
+  if (lit >= 0) readout = describe(lit);
   else if (peak >= 0) readout = `Peak ${describe(peak)}`;
 
-  function point(e) {
+  function under(e) {
     const box = e.currentTarget.getBoundingClientRect();
-    if (box.width) setActive(bucketAt((e.clientX - box.left) / box.width, count));
+    return box.width ? bucketAt((e.clientX - box.left) / box.width, count) : -1;
+  }
+  const point = (e) => setActive(under(e));
+  const toggle = (i) => canOpen && i >= 0 && setPicked(i === open ? -1 : i);
+
+  function step(i) {
+    setActive(-1);
+    setPicked(i);
+  }
+
+  function close() {
+    setPicked(-1);
+    keys.current?.focus();
+  }
+
+  function onKeyDown(e) {
+    if (e.key === "Escape" && open >= 0) {
+      e.stopPropagation(); // the page's own detail panel also closes on Escape
+      close();
+    }
   }
 
   return (
-    <div>
+    <div onKeyDown={onKeyDown}>
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 text-xs text-paper-muted">
-        <span>Trend</span>
+        <span>Trend{canOpen && <HelpTip id={panelId} label="About the trend">{TREND}</HelpTip>}</span>
         <span className="font-mono text-paper">{readout}</span>
       </div>
-      <div className="trace-stage text-led" onPointerMove={point} onPointerDown={point} onPointerLeave={() => setActive(-1)}>
+      <div className="trace-stage text-led" onPointerMove={point} onPointerDown={point} onPointerLeave={() => setActive(-1)}
+           onClick={(e) => toggle(under(e))}>
         {count > 0 && (
           <input
+            ref={keys}
             type="range"
             className="trace-keys"
             min={0}
             max={count - 1}
-            value={shown >= 0 ? shown : Math.max(peak, 0)}
-            aria-label={`${name}: read the trend by time`}
-            aria-valuetext={describe(shown >= 0 ? shown : Math.max(peak, 0))}
+            value={current}
+            aria-label={`${name}: read the trend by time${canOpen ? "; Enter opens a slot" : ""}`}
+            aria-valuetext={describe(current)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              toggle(current);
+            }}
             onChange={(e) => setActive(Number(e.target.value))}
-            onFocus={() => setActive((i) => (i >= 0 ? i : Math.max(peak, 0)))}
+            onFocus={() => setActive((i) => (i >= 0 ? i : current))}
             onBlur={() => setActive(-1)}
           />
         )}
-        <TraceLight key={`${since ? windowSeconds : 0}`} series={series} label={label} active={shown} />
-        {shown >= 0 && (
-          <span aria-hidden="true" className="trace-cursor" style={{ left: `${((shown + 0.5) / count) * 100}%` }} />
-        )}
+        <TraceLight key={`${since ? windowSeconds : 0}`} series={series} label={label} active={lit} />
+        {[...new Set([shown, open])].filter((i) => i >= 0).map((i) => (
+          <span key={i} aria-hidden="true" className={`trace-cursor ${i === open ? "trace-picked" : ""}`}
+                style={{ left: `${((i + 0.5) / count) * 100}%` }} />
+        ))}
         <span aria-hidden="true" className="trace-now" />
       </div>
       {timed && (
@@ -103,6 +142,24 @@ export default function SignalTrace({ series, label, name, since, bucketSeconds 
           <span>{at(count / 2)}</span>
           <span>now</span>
         </div>
+      )}
+      {open >= 0 && (
+        <section id={panelId} aria-label={`${name}: ${describe(open)}`}
+                 className="mt-2 rounded-lg border border-ink-line bg-ink-raised p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h4 className="font-mono text-sm" role="status">{describe(open)}</h4>
+            <div className="flex gap-2">
+              <button type="button" className="btn" disabled={open === 0} onClick={() => step(open - 1)}>Earlier</button>
+              <button type="button" className="btn" disabled={open === count - 1} onClick={() => step(open + 1)}>Later</button>
+              <button type="button" className="btn" onClick={close}>Close</button>
+            </div>
+          </div>
+          {renderSlot({
+            index: open,
+            from: new Date(start + open * bucketSeconds * 1000).toISOString(),
+            to: new Date(start + (open + 1) * bucketSeconds * 1000).toISOString(),
+          })}
+        </section>
       )}
     </div>
   );
